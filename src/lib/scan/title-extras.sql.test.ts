@@ -70,6 +70,40 @@ describe("finding extras in a movie folder", () => {
       ["trailers", "Teaser", "t"], // listed in both places, found once
     ]);
   });
+  it("makes the parts of a split extra one extra, in part order, beside the film or in a type-named folder", async () => {
+    const { found } = await findExtras(
+      provider({ f1: [file("c2", "Interview - pt2.mp4"), file("c1", "Interview - pt1.mp4"), file("c3", "Interview - pt3.mp4"), file("solo", "Other Chat.mp4")] }),
+      [
+        file("m", "Film (2020).mp4"),
+        file("p2", "Making Of-featurette - pt2.mp4"),
+        file("p1", "Making Of-featurette - pt1.mp4"),
+        file("x", "Making Of-trailer - pt1.mp4"), // same name, another type: another extra
+        file("same1", "Teaser-trailer.mp4"),
+        file("same2", "Teaser-trailer.mov"), // same name without part numbers: two extras, never joined
+        folder("f1", "Interviews"),
+      ]
+    );
+    expect(found.map((f) => [f.category, f.name, f.parts.map((p) => p.id)])).toEqual([
+      ["interviews", "Interview", ["c1", "c2", "c3"]],
+      ["featurettes", "Making Of", ["p1", "p2"]],
+      ["trailers", "Making Of", ["x"]],
+      ["interviews", "Other Chat", ["solo"]],
+      ["trailers", "Teaser", ["same1"]],
+      ["trailers", "Teaser", ["same2"]],
+    ]);
+    expect(found.every((f) => f.entry === f.parts[0])).toBe(true);
+  });
+  it("files a suffixed video in a catch-all Other or Extras folder under its own type, and leaves out set-aside originals", async () => {
+    const { found } = await findExtras(
+      provider({ f1: [file("t1", "Trailer 1-trailer.mp4"), file("t1old", "Trailer 1-trailer.old.mov"), file("o", "Gag Reel.mp4")], f2: [file("b", "Look-featurette.mp4")] }),
+      [folder("f1", "Other"), folder("f2", "Behind The Scenes")]
+    );
+    expect(found.map((f) => [f.category, f.name])).toEqual([
+      ["other", "Gag Reel"],
+      ["behindthescenes", "Look"], // a named type's folder wins
+      ["trailers", "Trailer 1"],
+    ]);
+  });
   it("says it is incomplete when a subfolder can't be listed", async () => {
     const { found, complete } = await findExtras(provider({ f1: new Error("boom") }), [folder("f1", "Trailers"), file("t", "A-trailer.mp4")]);
     expect([complete, found.map((f) => f.entry.id)]).toEqual([false, ["t"]]);
@@ -105,6 +139,26 @@ describe("keeping a movie's extras in step with its folder", () => {
     expect(await extrasOf(film.id)).toEqual([]);
     expect(await filesOf(trailer.id)).toEqual([]);
   });
+  it("keeps a split extra's parts in order as files of one extra, and folds old one-part extras into it", async () => {
+    const { film } = await movie();
+    const found = async (children: StorageEntry[]) => (await findExtras(provider({}), children)).found;
+    // Scanned before parts were understood: each piece was an extra of its own.
+    await syncTitleExtras(film.id, [
+      { entry: file("p1", "Making Of-featurette - pt1.mp4"), parts: [file("p1", "Making Of-featurette - pt1.mp4")], category: "featurettes", name: "Making Of - pt1" },
+      { entry: file("p2", "Making Of-featurette - pt2.mp4"), parts: [file("p2", "Making Of-featurette - pt2.mp4")], category: "featurettes", name: "Making Of - pt2" },
+    ]);
+    const [first] = (await extrasOf(film.id)).filter((r) => r.boxFileId === "p1");
+    // Even from an incomplete listing, a file now known to be a later part stops being an extra by itself.
+    await syncTitleExtras(film.id, await found([file("p2", "Making Of-featurette - pt2.mp4"), file("p1", "Making Of-featurette - pt1.mp4")]), false);
+    expect((await extrasOf(film.id)).map((r) => [r.id, r.name])).toEqual([[first.id, "Making Of"]]);
+    const parts = async () => (await filesOf(first.id)).sort((a, b) => a.partIndex - b.partIndex).map((f) => [f.partIndex, f.boxFileId]);
+    expect(await parts()).toEqual([[0, "p1"], [1, "p2"]]);
+    // A third part arrives; then the second goes.
+    await syncTitleExtras(film.id, await found([file("p1", "Making Of-featurette - pt1.mp4"), file("p3", "Making Of-featurette - pt3.mp4"), file("p2", "Making Of-featurette - pt2.mp4")]));
+    expect(await parts()).toEqual([[0, "p1"], [1, "p2"], [2, "p3"]]);
+    await syncTitleExtras(film.id, await found([file("p1", "Making Of-featurette - pt1.mp4"), file("p3", "Making Of-featurette - pt3.mp4")]));
+    expect(await parts()).toEqual([[0, "p1"], [1, "p3"]]);
+  });
   it("never touches another movie's extras", async () => {
     const a = await movie();
     const b = await makeTitle(db, a.lib.id, { kind: "movie" });
@@ -127,6 +181,18 @@ describe("showing and playing extras", () => {
       ["interviews", [["Chat", 300]]],
     ]);
     expect(await loadTitleExtras(db, (await makeTitle(db, (await movie()).lib.id, { kind: "movie" })).id)).toEqual([]);
+  });
+  it("lists a split extra once, as long as its parts together, and only once every part is ready", async () => {
+    const { film, server, owner } = await movie();
+    await syncTitleExtras(film.id, (await findExtras(provider({}), [file("a", "Making Of-featurette - pt1.mp4"), file("b", "Making Of-featurette - pt2.mp4")])).found);
+    await db.update(mediaFiles).set({ durationSeconds: 100, probeStatus: "ok" }).where(and(eq(mediaFiles.ownerKind, "extra"), eq(mediaFiles.boxFileId, "a")));
+    expect(await loadTitleExtras(db, film.id)).toEqual([]); // the second part isn't probed yet
+    await db.update(mediaFiles).set({ durationSeconds: 50, probeStatus: "ok" }).where(and(eq(mediaFiles.ownerKind, "extra"), eq(mediaFiles.boxFileId, "b")));
+    const [extra] = await extrasOf(film.id);
+    expect(await loadTitleExtras(db, film.id)).toEqual([{ category: "featurettes", items: [{ id: extra.id, name: "Making Of", category: "featurettes", durationSeconds: 150 }] }]);
+    // It plays as one video, the parts one after the other.
+    const r = await buildPlayManifest("extra", extra.id, owner.viewer.id, server.id);
+    expect(r.ok && [r.manifest.durationSeconds, r.manifest.segments.map((s) => [s.url, s.startSeconds])]).toEqual([150, [["https://box/a", 0], ["https://box/b", 100]]]);
   });
   it("leaves out an extra in a format browsers can't play, but keeps it recorded", async () => {
     const { film } = await movie();

@@ -596,6 +596,9 @@ async function syncMovieGroup(
 
   // Each version ("- 1080p", "- hevc", "- Theatrical": Plex lets it be any text) is its own ordered set of parts, never appended to another's.
   const videoFiles = [...groupMovieVersions(g.files).values()].flatMap((group) => orderMediaSegments(group));
+  // No film file in the folder (only extras, or it was moved away): whatever was recorded as the film goes, so an extra that was once
+  // taken for the film can never play as it. The title stays, with nothing to play, until the film is back.
+  if (videoFiles.length === 0) await db.delete(mediaFiles).where(and(eq(mediaFiles.ownerKind, "title"), eq(mediaFiles.ownerId, title.id)));
   await upsertMediaSegments("title", title.id, videoFiles, movieVersionLabeler(g.files));
   await linkVariantFiles("title", [title.id], videoFiles, side.variants);
   if (side.sideFiles) {

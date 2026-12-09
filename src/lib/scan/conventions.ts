@@ -28,6 +28,7 @@
  *   date-named files, from the air date (parseEpisodeAirDate).
  */
 
+import { extraCategoryOfFile } from "@/lib/extras/categories";
 import { compareNames } from "./cursor";
 
 const TITLE_YEAR_RE = /^(.*?)\s*\((\d{4})\)\s*$/;
@@ -627,22 +628,6 @@ export function isImageFile(fileName: string): boolean {
   return IMAGE_EXTENSIONS.has(fileName.slice(dot).toLowerCase());
 }
 
-// Plex's exact inline-extras suffix convention: "Descriptive Name-Type.ext",
-// hyphen immediately before the type, no space, type immediately before the
-// extension. See support.plex.tv/articles/local-files-for-trailers-and-extras.
-const EXTRA_SUFFIXES = [
-  "behindthescenes",
-  "deleted",
-  "featurette",
-  "interview",
-  "scene",
-  "short",
-  "trailer",
-  "other",
-];
-// An episode may have several extras of one type: "-deleted1", "-deleted2" (Plex adds a number to the suffix).
-const EXTRA_SUFFIX_RE = new RegExp(`-(?:${EXTRA_SUFFIXES.join("|")})\\d*\\.[^.]+$`, "i");
-
 /**
  * A movie folder's video files are otherwise all treated as playback
  * segments of the same movie (there's no per-file naming convention like
@@ -658,7 +643,8 @@ const EXTRA_SUFFIX_RE = new RegExp(`-(?:${EXTRA_SUFFIXES.join("|")})\\d*\\.[^.]+
  * so an extras subfolder is already invisible to it.
  */
 export function isExtraFile(fileName: string): boolean {
-  return EXTRA_SUFFIX_RE.test(fileName);
+  // Plex's "Name-trailer.mp4" suffix, also when a part marker or label follows it ("Name-featurette - pt1.mp4"): see extras/categories.
+  return extraCategoryOfFile(fileName) !== null;
 }
 
 // ── Remuxed audio variants ───────────────────────────────────────────────

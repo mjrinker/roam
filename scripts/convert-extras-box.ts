@@ -147,7 +147,7 @@ async function convert(ffmpeg: string, t: Target) {
 
     // Roam: the new file becomes the extra (probed now, so it shows at once), then the original steps aside.
     const entry = { id: uploaded.id, name: uploaded.name, kind: "file", sizeBytes: uploaded.size } as StorageEntry;
-    await syncTitleExtras(t.titleId, [{ entry, category: t.category, name: t.name }], false);
+    await syncTitleExtras(t.titleId, [{ entry, parts: [entry], category: t.category, name: t.name }], false);
     const [row] = await db
       .select({ file: mediaFiles })
       .from(mediaFiles)

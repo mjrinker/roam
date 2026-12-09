@@ -70,6 +70,35 @@ const titlesOf = async (libraryId: string) => (await db.select().from(titles).wh
 const filesOf = async (titleId: string) => (await db.select().from(mediaFiles).where(and(eq(mediaFiles.ownerKind, "title"), eq(mediaFiles.ownerId, titleId))).orderBy(asc(mediaFiles.versionLabel), asc(mediaFiles.partIndex))).map((r) => `${r.versionLabel || "-"}:${r.partIndex}:${r.filename}`);
 
 describe("movies in their own folders", () => {
+  it("never takes an extra for the film: split, relabelled or set-aside extras are extras", async () => {
+    const lib = await library("movies");
+    const folder = d("Heat (1995)", [
+      f("Making Of-featurette - pt1.mp4"),
+      f("Making Of-featurette - pt2.mp4"),
+      f("Teaser-trailer - 240p.mov"),
+      f("Trailer 1-trailer.old.mov"),
+      f("Heat (1995).mp4"),
+    ]);
+    await syncMovieFolder(provider, lib.id, folder);
+    const [heat] = await titlesOf(lib.id);
+    expect(await filesOf(heat.id)).toEqual(["-:0:Heat (1995).mp4"]);
+    const extras = await db.select().from(titleExtras).where(eq(titleExtras.titleId, heat.id)).orderBy(asc(titleExtras.name));
+    expect(extras.map((e) => [e.category, e.name])).toEqual([["featurettes", "Making Of"], ["trailers", "Teaser (240p)"]]);
+  });
+  it("with the film's file gone, nothing plays as the film: not an extra once taken for it, nor any other", async () => {
+    const lib = await library("movies");
+    const film = f("Heat (1995).mp4");
+    const pt1 = f("Making Of-featurette - pt1.mp4");
+    const folder = d("Heat (1995)", [film, pt1]);
+    await syncMovieFolder(provider, lib.id, folder);
+    const [heat] = await titlesOf(lib.id);
+    // As an older scan left it: the extra recorded as part of the film.
+    await db.insert(mediaFiles).values({ ownerKind: "title", ownerId: heat.id, partIndex: 1, boxFileId: pt1.id, filename: pt1.name });
+    h.tree.set(folder.id, [pt1]); // the film is moved away
+    await syncMovieFolder(provider, lib.id, folder);
+    expect(await filesOf(heat.id)).toEqual([]);
+    expect((await db.select().from(titleExtras).where(eq(titleExtras.titleId, heat.id))).map((e) => e.name)).toEqual(["Making Of"]);
+  });
   it("versions with any text are versions, not parts of one long film", async () => {
     const lib = await library("movies");
     const folder = d("Heat (1995)", [f("Heat (1995).mp4"), f("Heat (1995) - Hevc.mp4"), f("Heat (1995) - 1080p - pt1.mp4"), f("Heat (1995) - 1080p - pt2.mp4"), f("poster.jpg", 1000)]);

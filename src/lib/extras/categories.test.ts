@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXTRA_CATEGORIES, EXTRA_LABELS, extraCategoryOfFile, extraCategoryOfFolder, extraDisplayName } from "./categories";
+import { EXTRA_CATEGORIES, EXTRA_LABELS, extraCategoryOfFile, extraCategoryOfFolder, extraDisplayName, parseExtraFileName } from "./categories";
 import { isExtraFile } from "@/lib/scan/conventions";
 
 describe("Plex extras naming", () => {
@@ -43,6 +43,34 @@ describe("Plex extras naming", () => {
     expect(extraDisplayName("Official Teaser-trailer.mp4")).toBe("Official Teaser");
     expect(extraDisplayName("Making_of the film.mkv")).toBe("Making of the film");
     expect(extraDisplayName("-trailer.mp4")).toBe("-trailer.mp4"); // nothing left: keep the file name
+  });
+  it("is still an extra with a part marker, a resolution or a set-aside tag after the type", () => {
+    const cases: [string, string | null][] = [
+      ["Making Of-featurette - pt1.mp4", "featurettes"],
+      ["Making Of-featurette-part2.mp4", "featurettes"],
+      ["Making Of-featurette cd3.mp4", "featurettes"],
+      ["Teaser-trailer - 240p.mov", "trailers"],
+      ["Trailer 1-trailer.old.mov", "trailers"],
+      ["Trailer 2-trailer.old - 240p.mov", "trailers"],
+      ["Gag Reel-other {edition-Extended}.mp4", "other"],
+      ["Spider-Short 2.mp4", null], // a word after the type that isn't a marker: an ordinary name
+      ["Short-Term 12 (2013).mp4", null],
+      ["Movie (2020) - pt1.mp4", null],
+      ["Movie (2020) - 1080p - pt2.mp4", null],
+    ];
+    for (const [name, category] of cases) {
+      expect(extraCategoryOfFile(name), name).toBe(category);
+      expect(isExtraFile(name), name).toBe(category !== null);
+    }
+  });
+  it("reads a split extra's part number and the name its parts share", () => {
+    expect(parseExtraFileName("Making Of-featurette - pt2.mp4")).toEqual({ category: "featurettes", name: "Making Of", part: 2, retired: false });
+    expect(parseExtraFileName("Making Of - pt2-featurette.mp4")).toEqual({ category: "featurettes", name: "Making Of", part: 2, retired: false });
+    expect(parseExtraFileName("Making Of - Part 3.mp4")).toEqual({ category: null, name: "Making Of", part: 3, retired: false }); // in a "Featurettes" folder
+    expect(parseExtraFileName("Making Of.mp4")).toEqual({ category: null, name: "Making Of", part: null, retired: false });
+    expect(parseExtraFileName("Part 2.mp4")).toEqual({ category: null, name: "Part 2", part: null, retired: false }); // nothing but a marker: that is its name
+    expect(parseExtraFileName("Teaser-trailer - 240p.mov")).toMatchObject({ name: "Teaser (240p)", part: null });
+    expect(parseExtraFileName("Trailer 1-trailer.old.mov")).toMatchObject({ category: "trailers", name: "Trailer 1", retired: true });
   });
   it("has a heading for every type", () => {
     expect(EXTRA_CATEGORIES.every((c) => EXTRA_LABELS[c])).toBe(true);
