@@ -70,6 +70,41 @@ const titlesOf = async (libraryId: string) => (await db.select().from(titles).wh
 const filesOf = async (titleId: string) => (await db.select().from(mediaFiles).where(and(eq(mediaFiles.ownerKind, "title"), eq(mediaFiles.ownerId, titleId))).orderBy(asc(mediaFiles.versionLabel), asc(mediaFiles.partIndex))).map((r) => `${r.versionLabel || "-"}:${r.partIndex}:${r.filename}`);
 
 describe("movies in their own folders", () => {
+  it("a folder of several films, each named with its year, is a movie per film, with its own versions and parts", async () => {
+    const lib = await library("movies");
+    const files = [
+      f("Benjamin Franklin (1993) - 1080p.mp4"),
+      f("Benjamin Franklin (1993) - 720p.mp4"),
+      f("Harriet Tubman (1996) - 1080p - pt1.mp4"),
+      f("Harriet Tubman (1996) - 1080p - pt2.mp4"),
+      f("Louis Pasteur (1995).mp4"),
+      f("Teaser-trailer.mp4"),
+    ];
+    const folder = d("Animated Hero Classics", files);
+    // As an older scan left it: the whole folder taken for one film, with an extra.
+    const [old] = await db.insert(titles).values({ libraryId: lib.id, kind: "movie", name: "Animated Hero Classics", boxFolderId: folder.id }).returning();
+    await db.insert(mediaFiles).values({ ownerKind: "title", ownerId: old.id, partIndex: 0, boxFileId: files[0].id, filename: files[0].name });
+    expect(await syncMovieFolder(provider, lib.id, folder)).toBe(true);
+    const all = await titlesOf(lib.id);
+    expect(all.map((t) => [t.name, t.year])).toEqual([["Benjamin Franklin", 1993], ["Harriet Tubman", 1996], ["Louis Pasteur", 1995]]);
+    expect(await filesOf(all[0].id)).toEqual(["1080p:0:Benjamin Franklin (1993) - 1080p.mp4", "720p:0:Benjamin Franklin (1993) - 720p.mp4"]);
+    expect(await filesOf(all[1].id)).toEqual(["1080p:0:Harriet Tubman (1996) - 1080p - pt1.mp4", "1080p:1:Harriet Tubman (1996) - 1080p - pt2.mp4"]);
+    expect(await filesOf(all[2].id)).toEqual(["-:0:Louis Pasteur (1995).mp4"]);
+    expect(await filesOf(old.id)).toEqual([]);
+    // A rescan keeps the same titles.
+    await syncMovieFolder(provider, lib.id, folder);
+    expect((await titlesOf(lib.id)).map((t) => t.id)).toEqual(all.map((t) => t.id));
+    // Down to one film, the folder is that film again, and the others go.
+    h.tree.set(folder.id, [files[4]]);
+    await syncMovieFolder(provider, lib.id, folder);
+    expect((await titlesOf(lib.id)).map((t) => [t.name, t.boxFolderId])).toEqual([["Animated Hero Classics", folder.id]]);
+  });
+  it("a folder of one film is never split, even with a version that has no year or another film's name in it", async () => {
+    const lib = await library("movies");
+    await syncMovieFolder(provider, lib.id, d("Heat (1995)", [f("Heat (1995).mp4"), f("Heat - 1080p.mp4")]));
+    await syncMovieFolder(provider, lib.id, d("Toy Story (1995)", [f("Toy Story (1995).mp4"), f("Toy Story (1995) - 4K.mp4")]));
+    expect((await titlesOf(lib.id)).map((t) => t.name)).toEqual(["Heat", "Toy Story"]);
+  });
   it("never takes an extra for the film: split, relabelled or set-aside extras are extras", async () => {
     const lib = await library("movies");
     const folder = d("Heat (1995)", [

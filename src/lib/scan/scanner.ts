@@ -633,6 +633,46 @@ function movieVideoFiles(entries: StorageEntry[], skipped?: (n: number) => void)
   return { candidates: allVideo.filter((c) => !isBrowserFriendlyVariant(c.name)), variants: allVideo.filter((c) => isBrowserFriendlyVariant(c.name)) };
 }
 
+/**
+ * The films of a folder that holds several, or null for a folder of one film (its versions, parts and editions). It is a collection when its
+ * files name two or more different films, each with its year ("Benjamin Franklin (1993) - 1080p.mp4", "Harriet Tubman (1996).mp4"); a
+ * file without a year can't be told apart from a version's label, so a folder with one is never split. Each film's key is made from the
+ * folder's id and the film's name, year and edition, so it is the same title from scan to scan.
+ */
+function filmsInCollectionFolder(folder: StorageEntry, candidates: StorageEntry[]): MovieGroup[] | null {
+  const groups = new Map<string, MovieGroup>();
+  const films = new Set<string>();
+  for (const file of candidates) {
+    const parsed = parseMovieFileTitle(file.name);
+    if (parsed.year === null) return null;
+    films.add(`${slug(parsed.name)}:${parsed.year}`);
+    const edition = parseEditionTag(file.name) ?? parsed.edition;
+    const key = `${folder.id}#mv:${slug(parsed.name)}:${parsed.year}:${slug(edition ?? "")}`;
+    const group = groups.get(key) ?? { key, name: parsed.name, year: parsed.year, edition: edition ?? null, tmdbId: parsed.tmdbId, imdbId: parsed.imdbId, files: [] };
+    group.files.push(file);
+    groups.set(key, group);
+  }
+  return films.size >= 2 ? [...groups.values()].sort((a, b) => a.key.localeCompare(b.key)) : null;
+}
+
+/**
+ * Removes a movie folder's titles that are not among `keep`: its other films and editions (keys "<folder id>#..."), and, when `folderTitle`
+ * is set, the folder's own title too. Their files' records and their extras' go with them.
+ */
+async function removeMovieTitles(libraryId: string, folderId: string, keep: string[], folderTitle: boolean): Promise<void> {
+  const ofFolder = folderTitle ? or(like(titles.boxFolderId, `${folderId}#%`), eq(titles.boxFolderId, folderId)) : like(titles.boxFolderId, `${folderId}#%`);
+  const stale = await db
+    .select({ id: titles.id })
+    .from(titles)
+    .where(and(eq(titles.libraryId, libraryId), ofFolder, keep.length > 0 ? notInArray(titles.boxFolderId, keep) : undefined));
+  if (stale.length === 0) return;
+  const ids = stale.map((t) => t.id);
+  const extraIds = (await db.select({ id: titleExtras.id }).from(titleExtras).where(inArray(titleExtras.titleId, ids))).map((e) => e.id);
+  if (extraIds.length > 0) await db.delete(mediaFiles).where(and(eq(mediaFiles.ownerKind, "extra"), inArray(mediaFiles.ownerId, extraIds)));
+  await db.delete(mediaFiles).where(and(eq(mediaFiles.ownerKind, "title"), inArray(mediaFiles.ownerId, ids)));
+  await db.delete(titles).where(inArray(titles.id, ids));
+}
+
 export async function syncMovieFolder(
   provider: StorageProvider,
   libraryId: string,
@@ -642,6 +682,21 @@ export async function syncMovieFolder(
   const { name, year, tmdbId, imdbId, edition: folderEdition } = parseTitleFolderName(folder.name);
   const children = await provider.listFolder(folder.id);
   const { candidates, variants } = movieVideoFiles(children, skipped);
+
+  // A folder of several films, each file named for its own ("Animated Hero Classics/Benjamin Franklin (1993).mp4", "Harriet Tubman (1996).mp4"):
+  // each film is a movie of its own, as loose files in the library's top folder are, never parts or versions of one.
+  const films = filmsInCollectionFolder(folder, candidates);
+  if (films) {
+    let added = false;
+    for (const group of films) {
+      // The folder's poster.jpg is the collection's; a picture named like a film's file is that film's.
+      const result = await syncMovieGroup(provider, libraryId, group, { listing: children, variants, sideFiles: true });
+      added = added || result.added;
+    }
+    // The folder's own title (from when it was taken for one film) and films no longer in it go. Its extras belong to no one film, so they go too.
+    await removeMovieTitles(libraryId, folder.id, films.map((g) => g.key), true);
+    return added;
+  }
 
   // Plex: each edition is its own item. A folder can hold several, each file tagged {edition-...} (an edition set on the folder name counts
   // for untagged files); the one that is the folder's own edition (or the first, with none) is the folder's title, the rest get titles of their own.
@@ -668,16 +723,8 @@ export async function syncMovieFolder(
     if (e === main) mainResult = result;
   }
 
-  // Editions that are no longer in the folder go, with their files' records.
-  const stale = await db
-    .select({ id: titles.id })
-    .from(titles)
-    .where(and(eq(titles.libraryId, libraryId), like(titles.boxFolderId, `${folder.id}#ed:%`), notInArray(titles.boxFolderId, keptKeys)));
-  if (stale.length > 0) {
-    const ids = stale.map((t) => t.id);
-    await db.delete(mediaFiles).where(and(eq(mediaFiles.ownerKind, "title"), inArray(mediaFiles.ownerId, ids)));
-    await db.delete(titles).where(inArray(titles.id, ids));
-  }
+  // Editions that are no longer in the folder go, with their files' records; so do the films of a folder that is no longer a collection.
+  await removeMovieTitles(libraryId, folder.id, keptKeys, false);
 
   // Trailers, featurettes and the like (Plex's naming) sit beside the film; a failure here never fails the film's own scan.
   try {
@@ -1337,7 +1384,8 @@ export async function syncSingleTitle(titleId: string): Promise<{ errors: string
   const errors: string[] = [];
 
   try {
-    const folderInfo = await provider.getFolder(title.boxFolderId);
+    // A film of a collection folder, or an extra edition, is keyed "<folder id>#...": its folder is the part before the "#".
+    const folderInfo = await provider.getFolder(title.kind === "movie" ? title.boxFolderId.split("#")[0] : title.boxFolderId);
     if (!folderInfo) {
       errors.push("This title's folder no longer exists in Box — it may have been moved or deleted.");
       return { errors };
