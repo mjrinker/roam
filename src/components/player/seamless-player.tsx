@@ -44,6 +44,7 @@ import type { PlayManifest, PlayOwnerKind } from "@/lib/player/types";
 import { unsupportedCodecsParam } from "@/lib/player/codec-query";
 import { createLinkExpiry } from "@/lib/player/link-expiry";
 import { describeElement, loadedAhead } from "@/lib/player/stall-info";
+import { createPlayerLog, MEDIA_EVENTS } from "@/lib/player/debug-log";
 import {
   crossedVirtualEnd,
   remainingInSegment,
@@ -182,10 +183,8 @@ function formatTime(totalSeconds: number) {
 const START_TOLERANCE_SECONDS = 2;
 /** Jumps to the start place tried again before trusting wherever the element is. */
 const MAX_START_TRIES = 3;
-/** A press of play that hasn't got the picture moving after this long gets a nudge where it is (see onPlay). */
-const NUDGE_AFTER_MS = 2_500;
-/** ...and if a nudge doesn't move it within this long, it is loaded afresh: after a pause... */
-const RESUME_STALL_MS = 6_000;
+/** A press of play that hasn't got the picture moving after this long is loaded afresh (see onPlay): after a pause... */
+const RESUME_STALL_MS = 8_000;
 /** ...or on the first play, which may still be loading its start over a slow connection. */
 const FIRST_PLAY_STALL_MS = 10_000;
 /** The longest a frozen play is given while more of its file keeps arriving, before it is loaded afresh. */
@@ -360,7 +359,35 @@ export function SeamlessPlayer({
   const recoveriesRef = useRef(0);
   // What the element said it was doing the last time it stalled (see describeElement), shown with the stall message.
   const stallInfoRef = useRef<string | null>(null);
+  // What the media elements did, for an admin's player: sent when playback doesn't get going, or when the player is left after trouble.
+  const logRef = useRef(createPlayerLog());
+  const sendLog = useCallback((reason: "stall" | "leave" | "error") => {
+    const m = manifestRef.current;
+    const log = logRef.current;
+    if (!m?.debugLog || log.entries().length === 0) return;
+    const body = JSON.stringify({ ownerKind: m.ownerKind, ownerId: m.ownerId, reason, events: log.entries() });
+    log.clear();
+    const blob = new Blob([body], { type: "application/json" });
+    if (!navigator.sendBeacon?.("/api/playback/debug", blob)) void fetch("/api/playback/debug", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => undefined);
+  }, []);
   const [stallInfo, setStallInfo] = useState<string | null>(null);
+  useEffect(() => {
+    const offs: (() => void)[] = [];
+    videoRefs.current.forEach((el, slot) => {
+      if (!el) return;
+      for (const name of MEDIA_EVENTS) {
+        const on = () => logRef.current.event(name, slot, el);
+        el.addEventListener(name, on);
+        offs.push(() => el.removeEventListener(name, on));
+      }
+    });
+    const onVisibility = () => logRef.current.note(document.hidden ? "hidden" : "visible");
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      offs.forEach((off) => off());
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
   // The viewer pressed back and the page behind is still loading.
   const [leaving, setLeaving] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -562,6 +589,7 @@ export function SeamlessPlayer({
     // The start is also asked for in the address (a media fragment, which iPhones honour where an early jump can be lost); it is never sent
     // to the server.
     front.src = pendingStartRef.current ? `${segment.url}#t=${startAt.toFixed(3)}` : segment.url;
+    logRef.current.note("open", { at: Number(startAt.toFixed(2)), part: segment.index, parts: manifest.segments.length, version: manifest.version ?? null, local: !!localFilesRef.current });
     front.currentTime = 0;
     const onLoaded = () => {
       front.currentTime = startAt;
@@ -802,40 +830,31 @@ export function SeamlessPlayer({
           recoverRef.current(true);
           return;
         }
-        // An iPhone can leave the picture frozen when play is pressed: on a video opened partway in (moved to its place before it had
-        // ever played), or after a pause (the paused download was dropped while the app was in the background), often stuck mid-jump.
-        // If it hasn't moved shortly after, nudge it where it is, which sets it going; if that doesn't, load the same place afresh.
+        // A press of play that leaves the picture frozen (an iPhone can, after a pause or opened partway in): if it hasn't moved a while
+        // later and nothing more of the file is arriving, what the video did is sent for an admin, and the same place is loaded afresh.
         clearTimeout(resumeWatchRef.current);
         const from = el.currentTime;
-        const watching = () => frontSlotRef.current === slot && !el.paused && !document.hidden;
-        resumeWatchRef.current = setTimeout(() => {
-          if (!watching()) return;
+        const startedWaiting = Date.now();
+        let ahead = loadedAhead(el);
+        const check = () => {
+          if (frontSlotRef.current !== slot || el.paused || document.hidden) return;
           if (el.currentTime > from + 0.3) {
             recoveriesRef.current = 0; // it is playing: a later stall gets its own tries
             return;
           }
-          const at = el.currentTime;
-          el.currentTime = at + 0.01;
-          const startedWaiting = Date.now();
-          let ahead = loadedAhead(el);
-          const check = () => {
-            if (!watching()) return;
-            if (el.currentTime > at + 0.3) {
-              recoveriesRef.current = 0;
-              return;
-            }
-            // More of the file came in: it is still downloading (a slow connection), not stuck. Give it longer, up to a minute.
-            const now = loadedAhead(el);
-            if (now > ahead + 0.5 && Date.now() - startedWaiting < MAX_LOADING_WAIT_MS) {
-              ahead = now;
-              resumeWatchRef.current = setTimeout(check, RESUME_STALL_MS);
-              return;
-            }
-            stallInfoRef.current = "didn't move";
-            recoverRef.current(true);
-          };
-          resumeWatchRef.current = setTimeout(check, resuming ? RESUME_STALL_MS : FIRST_PLAY_STALL_MS);
-        }, NUDGE_AFTER_MS);
+          // More of the file came in: it is still downloading (a slow connection), not stuck. Give it longer, up to a minute.
+          const now = loadedAhead(el);
+          if (now > ahead + 0.5 && Date.now() - startedWaiting < MAX_LOADING_WAIT_MS) {
+            ahead = now;
+            resumeWatchRef.current = setTimeout(check, RESUME_STALL_MS);
+            return;
+          }
+          stallInfoRef.current = "didn't move";
+          logRef.current.note("no progress", { from: Number(from.toFixed(2)) });
+          sendLog("stall");
+          recoverRef.current(true);
+        };
+        resumeWatchRef.current = setTimeout(check, resuming ? RESUME_STALL_MS : FIRST_PLAY_STALL_MS);
       };
       const onPause = () => {
         if (frontSlotRef.current !== slot) return;
@@ -870,6 +889,7 @@ export function SeamlessPlayer({
       const onError = () => {
         if (frontSlotRef.current !== slot) return;
         stallInfoRef.current = `file error ${el.error?.code ?? "?"}${el.error?.message ? ` (${el.error.message})` : ""}`;
+        sendLog("error");
         // Most likely the part's link ran out: load the same place afresh, playing on if it was playing.
         recoverRef.current(playingRef.current);
       };
@@ -899,7 +919,7 @@ export function SeamlessPlayer({
     });
 
     return () => cleanups.forEach((fn) => fn());
-  }, [advanceToNextSegment, maybePreloadNext, saveProgress, showControls, ownerKind, ownerId]);
+  }, [advanceToNextSegment, maybePreloadNext, saveProgress, showControls, sendLog, ownerKind, ownerId]);
 
   // Manifest URLs expire — proactively refresh a bit before they do, so a
   // long first segment doesn't run into an expired *next* segment URL.
@@ -978,10 +998,19 @@ export function SeamlessPlayer({
       setError(null);
       setStallInfo(null);
       // The play is started here, in the press, which is what lets an iPhone start it; if it fails (not for want of a press), load afresh.
-      front.play().catch((err: unknown) => {
-        if ((err as { name?: string } | null)?.name !== "NotAllowedError") recoverRef.current(true);
-      });
-    } else front.pause();
+      logRef.current.note("press play", { ct: Number(front.currentTime.toFixed(2)), rs: front.readyState, ns: front.networkState });
+      front.play().then(
+        () => logRef.current.note("play resolved"),
+        (err: unknown) => {
+          const name = (err as { name?: string } | null)?.name ?? "?";
+          logRef.current.note("play rejected", { name });
+          if (name !== "NotAllowedError") recoverRef.current(true);
+        }
+      );
+    } else {
+      logRef.current.note("press pause");
+      front.pause();
+    }
   }, []);
 
   const seekTo = useCallback((targetGlobal: number) => {
@@ -1058,6 +1087,7 @@ export function SeamlessPlayer({
       }
       recoveriesRef.current++;
       const at = currentGlobalTime();
+      logRef.current.note("reload", { why: stallInfoRef.current, at: Number(at.toFixed(2)), try: recoveriesRef.current });
       const token = ++switchTokenRef.current;
       setError(null);
       setBuffering(true);
@@ -1233,11 +1263,14 @@ export function SeamlessPlayer({
   useEffect(() => {
     const flush = () => {
       if (manifestRef.current && hasPlayedRef.current && !finishedRef.current && !pendingStartRef.current) saveProgress(currentGlobalTime(), false);
+      // Left after trouble (a stall, an error, the player stepping in): what happened goes to the admin's log.
+      if (logRef.current.eventful) sendLog("leave");
+      else logRef.current.clear();
     };
     flushRef.current = flush;
     window.addEventListener("pagehide", flush);
     return () => window.removeEventListener("pagehide", flush);
-  }, [saveProgress, currentGlobalTime]);
+  }, [saveProgress, currentGlobalTime, sendLog]);
 
   // Shrinking to the bar ends fullscreen.
   useEffect(() => {

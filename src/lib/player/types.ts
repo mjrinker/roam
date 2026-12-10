@@ -27,6 +27,8 @@ export interface PlaySegment {
 export interface PlayManifest {
   /** The server limits playing at once, so this player holds a place and must send a heartbeat (see lib/ownership/client). */
   heartbeat?: boolean;
+  /** The viewer is an admin of this server: the player sends what its video did when playback doesn't get going (see lib/player/debug-log). */
+  debugLog?: boolean;
   ownerKind: PlayOwnerKind;
   ownerId: string;
   durationSeconds: number;
