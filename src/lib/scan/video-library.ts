@@ -12,7 +12,7 @@
  * The app has ONE database connection, so each directory is written in a single transaction that
  * uses only `tx`, and all Box I/O happens before it starts.
  */
-import { and, asc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/lib/db/client";
 import { libraries, mediaFiles, titles, watchState, type TitleKind } from "@/lib/db/schema";
@@ -41,6 +41,7 @@ import { readTagsAndArtwork } from "@/lib/scan/video-artwork";
 import { syncMusicSidecars } from "@/lib/scan/music-sidecars";
 import { organizePodcastLibrary } from "@/lib/podcasts/organize";
 import { matchPodcasts } from "@/lib/podcasts/match";
+import { refreshFeeds } from "@/lib/podcasts/feeds";
 import { syncPodcastFolderArt } from "@/lib/podcasts/folder-art";
 import { decodeSub, encodeSub, walkVideoTree } from "@/lib/scan/video-walk";
 import { CONTENTION_CODES, retryOnContention } from "@/lib/playlists/retry";
@@ -515,7 +516,7 @@ export async function probeVideoLibrary(
     .select({ file: mediaFiles })
     .from(mediaFiles)
     .innerJoin(titles, and(eq(mediaFiles.ownerKind, "title"), eq(titles.id, mediaFiles.ownerId)))
-    .where(and(inLibrary, notPhoto, pendingProbeCondition, isNotNull(mediaFiles.sizeBytes)))
+    .where(and(inLibrary, notPhoto, pendingProbeCondition, isNotNull(mediaFiles.sizeBytes), isNull(mediaFiles.remoteUrl)))
     .orderBy(asc(mediaFiles.id))
     .limit(PROBE_BATCH);
 
@@ -563,6 +564,8 @@ export async function probeVideoLibrary(
   if (profile.groupsIntoPodcasts) {
     incomplete = !(await organizePodcastLibrary(libraryId, deadline)).complete || incomplete;
     incomplete = (await matchPodcasts(libraryId, deadline, errors)) || incomplete;
+    // ...and the feeds it follows read again when due.
+    incomplete = (await refreshFeeds(libraryId, deadline, errors)) || incomplete;
   }
 
   // Photo libraries: when each picture was taken and how big it is, from the picture itself.

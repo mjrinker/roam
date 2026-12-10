@@ -766,6 +766,9 @@ export const mediaFiles = pgTable(
     // media_files_owner_file_idx (owner_kind, owner_id, box_file_id) is the
     // real uniqueness guarantee; see the multi-episode rollout plan.
     boxFileId: text("box_file_id").notNull(),
+    // Podcast feeds only: the publisher's address for this episode's audio, played from there (box_file_id is then "rss:<key>", not a
+    // file in the storage). Null for every file Roam reads from the storage.
+    remoteUrl: text("remote_url"),
     filename: text("filename").notNull(),
     sizeBytes: bigint("size_bytes", { mode: "number" }),
     // duration_ms is authoritative when set (audiobooks: rounding to whole

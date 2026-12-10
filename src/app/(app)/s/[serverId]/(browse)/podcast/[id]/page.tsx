@@ -8,6 +8,7 @@ import { isUuid } from "@/lib/playlists/http";
 import { getPodcast } from "@/lib/podcasts/browse";
 import { Breadcrumbs } from "@/components/shell/breadcrumbs";
 import { EpisodeList, PodcastPlayButtons, type EpisodeListItem } from "@/components/podcasts/episode-list";
+import { RemoveFeedButton } from "@/components/podcasts/feed-admin";
 
 export default async function PodcastPage({ params }: PageProps<"/s/[serverId]/podcast/[id]">) {
   const { serverId, id } = await params;
@@ -39,6 +40,9 @@ export default async function PodcastPage({ params }: PageProps<"/s/[serverId]/p
             {[podcast.author, `${podcast.episodeCount} ${podcast.episodeCount === 1 ? "episode" : "episodes"}`, unplayed > 0 ? `${unplayed} unplayed` : "All played"].filter(Boolean).join(" · ")}
           </p>
           <PodcastPlayButtons podcastId={podcast.id} episodes={episodes} oldestFirst={oldestFirst}>
+            {podcast.source === "feed" && role === "admin" && viewer.role !== "limited" && (
+              <RemoveFeedButton serverId={serverId} libraryId={podcast.libraryId} podcastId={podcast.id} name={podcast.name} />
+            )}
             {podcast.websiteUrl && /^https?:\/\//i.test(podcast.websiteUrl) && (
               <a href={podcast.websiteUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-12 items-center gap-2 rounded-xl px-3 text-sm text-muted-foreground hover:text-foreground">
                 <ExternalLink className="size-4" /> Website

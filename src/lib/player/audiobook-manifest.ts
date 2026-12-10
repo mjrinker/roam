@@ -67,7 +67,7 @@ export async function buildAudiobookManifest(
   try {
     for (const index of [resumeIndex, resumeIndex + 1]) {
       if (index >= rows.length) break;
-      const { url, expiresAt } = await provider.getStreamingUrl(rows[index].boxFileId);
+      const { url, expiresAt } = streamFor(rows[index]) ?? (await provider.getStreamingUrl(rows[index].boxFileId));
       urls.push({ index, url, expiresAt: expiresAt.toISOString() });
     }
   } catch (err) {
@@ -97,13 +97,19 @@ export async function buildAudiobookManifest(
 }
 
 /** A fresh streaming URL for one part of a book (the client calls this as it reaches each part). */
+/** A podcast feed's episode plays from the publisher's address, which doesn't run out; null for a file in the storage. */
+function streamFor(row: { remoteUrl: string | null }): { url: string; expiresAt: Date } | null {
+  return row.remoteUrl ? { url: row.remoteUrl, expiresAt: new Date(Date.now() + REMOTE_URL_LIFETIME_MS) } : null;
+}
+const REMOTE_URL_LIFETIME_MS = 7 * 24 * 3600_000;
+
 export async function mintAudiobookSegmentUrl(
   titleId: string,
   index: number,
   serverId: string
 ): Promise<AudiobookResult<AudiobookSegmentUrl>> {
   const [row] = await db
-    .select({ boxFileId: mediaFiles.boxFileId })
+    .select({ boxFileId: mediaFiles.boxFileId, remoteUrl: mediaFiles.remoteUrl })
     .from(mediaFiles)
     .where(
       and(
@@ -116,7 +122,7 @@ export async function mintAudiobookSegmentUrl(
   if (!row) return { ok: false, status: 404, error: "Not found" };
 
   try {
-    const { url, expiresAt } = await createStorageForServer(serverId).getStreamingUrl(row.boxFileId);
+    const { url, expiresAt } = streamFor(row) ?? (await createStorageForServer(serverId).getStreamingUrl(row.boxFileId));
     return { ok: true, value: { index, url, expiresAt: expiresAt.toISOString() } };
   } catch (err) {
     if (err instanceof StorageReauthRequiredError) return { ok: false, status: 424, error: REAUTH_ERROR };

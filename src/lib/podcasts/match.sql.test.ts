@@ -37,7 +37,7 @@ const feed: ParsedFeed = {
   description: "From the feed.",
   imageUrl: "https://img.example/feed.jpg",
   websiteUrl: null,
-  episodes: [{ guid: "g1", title: "First Episode", description: "Feed words.", publishedAt: new Date("2021-04-01T10:00:00Z"), audioUrl: null, audioType: null, durationSeconds: null, imageUrl: null }],
+  episodes: [{ guid: "g1", title: "First Episode", description: "Feed words.", publishedAt: new Date("2021-04-01T10:00:00Z"), audioUrl: null, audioType: null, sizeBytes: null, durationSeconds: null, imageUrl: null }],
 };
 
 describe("matching podcasts", () => {

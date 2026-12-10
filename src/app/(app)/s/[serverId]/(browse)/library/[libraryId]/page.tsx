@@ -21,6 +21,7 @@ import { folderSortQuery, listFolder as listVideoFolder, normalizeFolderPath, pa
 import { isFileTreeLibraryKind, isPhotoLibraryKind, isPodcastLibraryKind } from "@/lib/libraries/profile";
 import { listPodcasts } from "@/lib/podcasts/browse";
 import { PodcastGrid } from "@/components/podcasts/podcast-grid";
+import { AddFeedForm } from "@/components/podcasts/feed-admin";
 import { MusicLibraryView } from "@/components/music/music-library-view";
 import { ChooseButton } from "@/components/choose/choose-entry";
 import { AudiobookViewTabs, AuthorGrid, parseAudiobookView } from "@/components/library/audiobook-views";
@@ -103,6 +104,7 @@ export default async function LibraryDetailPage({
           </span>
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{library.name}</h1>
         </div>
+        {role === "admin" && viewer.role !== "limited" && <AddFeedForm serverId={serverId} libraryId={libraryId} />}
         <PodcastGrid serverId={serverId} podcasts={shows} />
       </div>
     );

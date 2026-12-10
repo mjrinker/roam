@@ -143,7 +143,9 @@ export async function readTagsAndArtwork(
         notReadYet(profile),
         lt(titles.tagAttempts, MAX_TAG_ATTEMPTS),
         eq(mediaFiles.probeStatus, "ok"),
-        isNotNull(mediaFiles.sizeBytes)
+        isNotNull(mediaFiles.sizeBytes),
+        // A podcast feed's episode is not in the storage: its tags are the feed's.
+        isNull(mediaFiles.remoteUrl)
       )
     )
     .orderBy(asc(titles.id))
@@ -195,7 +197,8 @@ export async function readTagsAndArtwork(
         lt(titles.thumbAttempts, MAX_THUMB_ATTEMPTS),
         or(isNull(titles.thumbAttemptedAt), lt(titles.thumbAttemptedAt, retryBefore)),
         eq(mediaFiles.probeStatus, "ok"),
-        isNotNull(mediaFiles.sizeBytes)
+        isNotNull(mediaFiles.sizeBytes),
+        isNull(mediaFiles.remoteUrl)
       )
     )
     .orderBy(asc(titles.id))

@@ -132,7 +132,8 @@ export async function buildPlayManifest(
           return null;
         });
       }
-      const { url, expiresAt } = streaming ?? (await provider.getStreamingUrl(row.boxFileId));
+      // A podcast feed's episode plays from the publisher's address; everything else from the storage.
+      const { url, expiresAt } = streaming ?? (row.remoteUrl ? { url: row.remoteUrl, expiresAt: new Date(Date.now() + 7 * 24 * 3600_000) } : await provider.getStreamingUrl(row.boxFileId));
       if (!earliestExpiry || expiresAt < earliestExpiry) earliestExpiry = expiresAt;
       const segment: PlaySegment = { ...buildPlaySegment(row, index, url, cursor), fileId: (usedVariant ?? row).id, sizeBytes: (usedVariant ?? row).sizeBytes ?? undefined, container: (usedVariant ?? row).container ?? undefined };
       segments.push(segment);

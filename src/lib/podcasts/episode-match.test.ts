@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { matchFeedItems } from "./episode-match";
 import type { FeedEpisode } from "./feed";
 
-const item = (title: string, audioUrl: string | null = null): FeedEpisode => ({ guid: title, title, description: null, publishedAt: null, audioUrl, audioType: null, durationSeconds: null, imageUrl: null });
+const item = (title: string, audioUrl: string | null = null): FeedEpisode => ({ guid: title, title, description: null, publishedAt: null, audioUrl, audioType: null, sizeBytes: null, durationSeconds: null, imageUrl: null });
 
 describe("which feed item an episode file is", () => {
   it("matches by title, then by audio file name, then by a title ending the file's name, each item once", () => {

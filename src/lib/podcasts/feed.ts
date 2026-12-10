@@ -13,6 +13,8 @@ export interface FeedEpisode {
   publishedAt: Date | null;
   audioUrl: string | null;
   audioType: string | null;
+  /** The audio's size as the feed states it (enclosure length), when it does. */
+  sizeBytes: number | null;
   durationSeconds: number | null;
   imageUrl: string | null;
 }
@@ -92,6 +94,7 @@ export function parseFeed(xml: string): ParsedFeed | null {
       publishedAt: published && !Number.isNaN(published.getTime()) ? published : null,
       audioUrl,
       audioType: enclosure?.attrs.type ?? null,
+      sizeBytes: Number(enclosure?.attrs.length) > 0 ? Number(enclosure!.attrs.length) : null,
       durationSeconds: parseDuration(childText(item, "duration") ?? ""),
       imageUrl: imageOf(item),
     });

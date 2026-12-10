@@ -30,7 +30,8 @@ export async function organizePodcastLibrary(libraryId: string, deadline = Infin
     const rows = await db
       .select({ id: titles.id, folderPath: titles.folderPath, album: titles.seriesName, podcastId: titles.podcastId })
       .from(titles)
-      .where(and(eq(titles.libraryId, libraryId), eq(titles.kind, "audiobook"), gt(titles.id, after)))
+      // Only files from the storage: a feed's episodes belong to their feed's podcast, whatever their (absent) folder says.
+      .where(and(eq(titles.libraryId, libraryId), eq(titles.kind, "audiobook"), sql`${titles.boxFolderId} LIKE 'file:%'`, gt(titles.id, after)))
       .orderBy(asc(titles.id))
       .limit(CHUNK);
     if (rows.length === 0) break;
@@ -85,7 +86,7 @@ export async function hasUnplacedEpisodes(libraryId: string): Promise<boolean> {
   const [row] = await db
     .select({ id: titles.id })
     .from(titles)
-    .where(and(eq(titles.libraryId, libraryId), eq(titles.kind, "audiobook"), isNull(titles.podcastId)))
+    .where(and(eq(titles.libraryId, libraryId), eq(titles.kind, "audiobook"), isNull(titles.podcastId), sql`${titles.boxFolderId} LIKE 'file:%'`))
     .limit(1);
   return !!row;
 }

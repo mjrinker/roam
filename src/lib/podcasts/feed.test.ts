@@ -33,8 +33,8 @@ describe("reading a podcast feed", () => {
     const feed = parseFeed(FEED)!;
     expect(feed).toMatchObject({ title: "Hardcore History", author: "Dan Carlin", imageUrl: "https://img.example/show.jpg", websiteUrl: "https://www.dancarlin.com", description: "History, hardcore.\nSecond & last." });
     expect(feed.episodes).toEqual([
-      { guid: "dchha62", title: "Supernova in the East I", description: "The first part.", publishedAt: new Date("2018-07-14T20:00:00Z"), audioUrl: "https://cdn.example/dchha62.mp3", audioType: "audio/mpeg", durationSeconds: 16091, imageUrl: "https://img.example/ep.jpg" },
-      { guid: "https://cdn.example/x.mp3", title: "No guid", description: null, publishedAt: null, audioUrl: "https://cdn.example/x.mp3", audioType: "audio/mpeg", durationSeconds: 3723, imageUrl: null },
+      { guid: "dchha62", title: "Supernova in the East I", description: "The first part.", publishedAt: new Date("2018-07-14T20:00:00Z"), audioUrl: "https://cdn.example/dchha62.mp3", audioType: "audio/mpeg", sizeBytes: 1, durationSeconds: 16091, imageUrl: "https://img.example/ep.jpg" },
+      { guid: "https://cdn.example/x.mp3", title: "No guid", description: null, publishedAt: null, audioUrl: "https://cdn.example/x.mp3", audioType: "audio/mpeg", sizeBytes: null, durationSeconds: 3723, imageUrl: null },
     ]);
   });
   it("is nothing for a document with no channel", () => {
