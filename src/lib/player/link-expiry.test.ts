@@ -16,6 +16,11 @@ describe("knowing when a paused video's link has run out", () => {
     links.note(manifest(1_000, ["/api/stream/abc"]));
     expect(links.expired("https://roam.example/api/stream/abc", 5_000)).toBe(true);
   });
+  it("treats a link with a start time added (#t=) as the same link", () => {
+    const links = createLinkExpiry("https://roam.example/");
+    links.note(manifest(1_000, ["https://dl.box.com/a?x=1"]));
+    expect(links.expired("https://dl.box.com/a?x=1#t=600.000", 5_000)).toBe(true);
+  });
   it("knows a newer manifest's links last longer", () => {
     const links = createLinkExpiry("https://roam.example/");
     links.note(manifest(1_000, ["https://dl.box.com/a"]));

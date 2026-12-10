@@ -177,6 +177,10 @@ function formatTime(totalSeconds: number) {
 // Which of the known-problem audio codecs THIS browser can't decode. Tested
 // per codec (Safari plays AC-3 but not DTS), and computed once — the server
 // uses it to hand back a remuxed copy of any file whose audio is one of them.
+/** How near the place it should start from an element must be to count as there (see pendingStartRef). */
+const START_TOLERANCE_SECONDS = 2;
+/** Jumps to the start place tried again before trusting wherever the element is. */
+const MAX_START_TRIES = 3;
 /** A press of play that hasn't got the picture moving after this long is loaded afresh (see onPlay). */
 const RESUME_STALL_MS = 8_000;
 /** Fresh loads tried after a press of play before giving up and asking for another. */
@@ -362,6 +366,12 @@ export function SeamlessPlayer({
   const [markOpen, setMarkOpen] = useState(false);
 
   const lastSavedAtRef = useRef(0);
+  /**
+   * Where the front element must start (its own time) when a video opens partway in, until it is seen to be there. An iPhone can ignore a
+   * jump made before anything plays, and report 0 meanwhile: no progress is saved until the jump has held, or 0 would be saved over the
+   * viewer's place and the next Resume would start from the beginning.
+   */
+  const pendingStartRef = useRef<{ at: number; tries: number } | null>(null);
   const scrubBarRef = useRef<HTMLDivElement>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -537,10 +547,14 @@ export function SeamlessPlayer({
 
     const front = videoRefs.current[0];
     if (!front) return;
-    front.src = segment.url;
+    const startAt = toElementTime(segment, localTime);
+    pendingStartRef.current = startAt > START_TOLERANCE_SECONDS ? { at: startAt, tries: 0 } : null;
+    // The start is also asked for in the address (a media fragment, which iPhones honour where an early jump can be lost); it is never sent
+    // to the server.
+    front.src = pendingStartRef.current ? `${segment.url}#t=${startAt.toFixed(3)}` : segment.url;
     front.currentTime = 0;
     const onLoaded = () => {
-      front.currentTime = toElementTime(segment, localTime);
+      front.currentTime = startAt;
       front.removeEventListener("loadedmetadata", onLoaded);
       if (resumePlayingRef.current) {
         resumePlayingRef.current = false;
@@ -612,6 +626,7 @@ export function SeamlessPlayer({
   const advanceToNextSegment = useCallback(() => {
     const m = manifestRef.current;
     if (!m) return;
+    pendingStartRef.current = null; // a start place belongs to the part the video opened in
     const segIndex = segIndexRef.current;
     const next = m.segments[segIndex + 1];
 
@@ -706,6 +721,22 @@ export function SeamlessPlayer({
         const m = manifestRef.current;
         if (!m) return;
         const seg = m.segments[segIndexRef.current];
+
+        // Opened partway in: until the element is seen at the place it should start from, nothing it reports is the viewer's place. Jump
+        // there again if the first jump was lost (a few times, never past the file's end), and save nothing meanwhile.
+        const pending = pendingStartRef.current;
+        if (pending) {
+          const target = Number.isFinite(el.duration) ? Math.min(pending.at, Math.max(0, el.duration - 1)) : pending.at;
+          if (Math.abs(el.currentTime - target) <= START_TOLERANCE_SECONDS || pending.tries >= MAX_START_TRIES) {
+            pendingStartRef.current = null;
+          } else {
+            if (!el.seeking && el.readyState >= HTMLMediaElement.HAVE_METADATA) {
+              pending.tries++;
+              el.currentTime = target;
+            }
+            return;
+          }
+        }
 
         // A trimmed segment (an episode's estimated slice of a shared
         // multi-episode file) has no natural end of its own — the
@@ -924,6 +955,7 @@ export function SeamlessPlayer({
     if (!m) return;
     const { segment, localTime } = findSegment(m, targetGlobal);
     const wasPlaying = playing;
+    pendingStartRef.current = null; // the viewer chose a place: that one, not where the video opened at
 
     if (segment.index === segIndexRef.current) {
       const front = videoRefs.current[frontSlotRef.current];
@@ -1161,7 +1193,7 @@ export function SeamlessPlayer({
   // Closing the player, switching video or leaving the page saves where it got to (only if it ever played, and never over a finished title).
   useEffect(() => {
     const flush = () => {
-      if (manifestRef.current && hasPlayedRef.current && !finishedRef.current) saveProgress(currentGlobalTime(), false);
+      if (manifestRef.current && hasPlayedRef.current && !finishedRef.current && !pendingStartRef.current) saveProgress(currentGlobalTime(), false);
     };
     flushRef.current = flush;
     window.addEventListener("pagehide", flush);

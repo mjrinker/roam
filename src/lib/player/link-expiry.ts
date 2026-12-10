@@ -17,10 +17,12 @@ export interface LinkExpiry {
 
 export function createLinkExpiry(base = typeof location === "undefined" ? "http://localhost/" : location.href): LinkExpiry {
   const until = new Map<string, number>();
-  // An element reports its address in full; a manifest can give one relative to the page.
+  // An element reports its address in full; a manifest can give one relative to the page, and the player may add a start time to it.
   const key = (url: string) => {
     try {
-      return new URL(url, base).href;
+      const u = new URL(url, base);
+      u.hash = ""; // a start time asked for in the address ("#t=600") is the same link
+      return u.href;
     } catch {
       return url;
     }
