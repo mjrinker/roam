@@ -30,6 +30,11 @@ const nextConfig: NextConfig = {
         hostname: "m.media-amazon.com",
         pathname: "/images/**",
       },
+      // Podcast artwork from Apple's podcast directory (see lib/podcasts/apple; also in OPTIMIZED_IMAGE_HOSTS).
+      {
+        protocol: "https",
+        hostname: "**.mzstatic.com",
+      },
     ],
   },
 };
