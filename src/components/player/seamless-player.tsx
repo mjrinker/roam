@@ -43,7 +43,7 @@ import { queueProgress } from "@/lib/offline/sync";
 import type { PlayManifest, PlayOwnerKind } from "@/lib/player/types";
 import { unsupportedCodecsParam } from "@/lib/player/codec-query";
 import { createLinkExpiry } from "@/lib/player/link-expiry";
-import { describeElement } from "@/lib/player/stall-info";
+import { describeElement, loadedAhead } from "@/lib/player/stall-info";
 import {
   crossedVirtualEnd,
   remainingInSegment,
@@ -188,6 +188,8 @@ const NUDGE_AFTER_MS = 2_500;
 const RESUME_STALL_MS = 6_000;
 /** ...or on the first play, which may still be loading its start over a slow connection. */
 const FIRST_PLAY_STALL_MS = 10_000;
+/** The longest a frozen play is given while more of its file keeps arriving, before it is loaded afresh. */
+const MAX_LOADING_WAIT_MS = 60_000;
 /** Fresh loads tried after a press of play before giving up and asking for another. */
 const MAX_RECOVERIES = 2;
 
@@ -796,6 +798,7 @@ export function SeamlessPlayer({
         // carry on from it, and an iPhone just sits there. Load the same place afresh and play.
         if (!localFilesRef.current && linkExpiryRef.current.expired(el.currentSrc || el.src)) {
           el.pause();
+          stallInfoRef.current = "link ran out";
           recoverRef.current(true);
           return;
         }
@@ -813,15 +816,25 @@ export function SeamlessPlayer({
           }
           const at = el.currentTime;
           el.currentTime = at + 0.01;
-          resumeWatchRef.current = setTimeout(() => {
+          const startedWaiting = Date.now();
+          let ahead = loadedAhead(el);
+          const check = () => {
             if (!watching()) return;
             if (el.currentTime > at + 0.3) {
               recoveriesRef.current = 0;
               return;
             }
-            stallInfoRef.current = describeElement(el);
+            // More of the file came in: it is still downloading (a slow connection), not stuck. Give it longer, up to a minute.
+            const now = loadedAhead(el);
+            if (now > ahead + 0.5 && Date.now() - startedWaiting < MAX_LOADING_WAIT_MS) {
+              ahead = now;
+              resumeWatchRef.current = setTimeout(check, RESUME_STALL_MS);
+              return;
+            }
+            stallInfoRef.current = "didn't move";
             recoverRef.current(true);
-          }, resuming ? RESUME_STALL_MS : FIRST_PLAY_STALL_MS);
+          };
+          resumeWatchRef.current = setTimeout(check, resuming ? RESUME_STALL_MS : FIRST_PLAY_STALL_MS);
         }, NUDGE_AFTER_MS);
       };
       const onPause = () => {
@@ -856,6 +869,7 @@ export function SeamlessPlayer({
       };
       const onError = () => {
         if (frontSlotRef.current !== slot) return;
+        stallInfoRef.current = `file error ${el.error?.code ?? "?"}${el.error?.message ? ` (${el.error.message})` : ""}`;
         // Most likely the part's link ran out: load the same place afresh, playing on if it was playing.
         recoverRef.current(playingRef.current);
       };
@@ -1037,7 +1051,9 @@ export function SeamlessPlayer({
         setBuffering(false);
         setPlaying(false);
         setError(localFilesRef.current ? "This download can't be played. Try reloading the page." : "Playback stalled. Press play to try again.");
-        setStallInfo(stallInfoRef.current);
+        // Why it stopped, and what the video said it was doing: a screenshot of this tells what went wrong.
+        const front = videoRefs.current[frontSlotRef.current];
+        setStallInfo([stallInfoRef.current, front ? describeElement(front) : null].filter(Boolean).join(" — "));
         return;
       }
       recoveriesRef.current++;

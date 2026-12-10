@@ -29,3 +29,11 @@ export function describeElement(el: ElementState): string {
     ...(el.error ? [`error ${el.error.code}`] : []),
   ].join(" · ");
 }
+
+/** How far the file is loaded past the element's place (0 when nothing is loaded there): growing means it is still downloading. */
+export function loadedAhead(el: Pick<ElementState, "currentTime" | "buffered">): number {
+  for (let i = 0; i < el.buffered.length; i++) {
+    if (el.buffered.start(i) <= el.currentTime + 0.5 && el.buffered.end(i) >= el.currentTime) return el.buffered.end(i) - el.currentTime;
+  }
+  return 0;
+}
