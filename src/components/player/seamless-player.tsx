@@ -43,6 +43,7 @@ import { queueProgress } from "@/lib/offline/sync";
 import type { PlayManifest, PlayOwnerKind } from "@/lib/player/types";
 import { unsupportedCodecsParam } from "@/lib/player/codec-query";
 import { createLinkExpiry } from "@/lib/player/link-expiry";
+import { describeElement } from "@/lib/player/stall-info";
 import {
   crossedVirtualEnd,
   remainingInSegment,
@@ -181,8 +182,12 @@ function formatTime(totalSeconds: number) {
 const START_TOLERANCE_SECONDS = 2;
 /** Jumps to the start place tried again before trusting wherever the element is. */
 const MAX_START_TRIES = 3;
-/** A press of play that hasn't got the picture moving after this long is loaded afresh (see onPlay). */
-const RESUME_STALL_MS = 8_000;
+/** A press of play that hasn't got the picture moving after this long gets a nudge where it is (see onPlay). */
+const NUDGE_AFTER_MS = 2_500;
+/** ...and if a nudge doesn't move it within this long, it is loaded afresh: after a pause... */
+const RESUME_STALL_MS = 6_000;
+/** ...or on the first play, which may still be loading its start over a slow connection. */
+const FIRST_PLAY_STALL_MS = 10_000;
 /** Fresh loads tried after a press of play before giving up and asking for another. */
 const MAX_RECOVERIES = 2;
 
@@ -351,6 +356,9 @@ export function SeamlessPlayer({
   const resumeWatchRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Fresh loads tried since the viewer last pressed play, so a video that can't play doesn't reload for ever.
   const recoveriesRef = useRef(0);
+  // What the element said it was doing the last time it stalled (see describeElement), shown with the stall message.
+  const stallInfoRef = useRef<string | null>(null);
+  const [stallInfo, setStallInfo] = useState<string | null>(null);
   // The viewer pressed back and the page behind is still loading.
   const [leaving, setLeaving] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -791,19 +799,30 @@ export function SeamlessPlayer({
           recoverRef.current(true);
           return;
         }
-        // Playing again after a pause, an iPhone can also leave the picture frozen (the paused download was dropped while the app was
-        // in the background). If it hasn't moved a little later, load the same place afresh.
-        if (!resuming) return;
+        // An iPhone can leave the picture frozen when play is pressed: on a video opened partway in (moved to its place before it had
+        // ever played), or after a pause (the paused download was dropped while the app was in the background), often stuck mid-jump.
+        // If it hasn't moved shortly after, nudge it where it is, which sets it going; if that doesn't, load the same place afresh.
         clearTimeout(resumeWatchRef.current);
         const from = el.currentTime;
+        const watching = () => frontSlotRef.current === slot && !el.paused && !document.hidden;
         resumeWatchRef.current = setTimeout(() => {
-          if (frontSlotRef.current !== slot || el.paused || el.seeking || document.hidden) return;
+          if (!watching()) return;
           if (el.currentTime > from + 0.3) {
             recoveriesRef.current = 0; // it is playing: a later stall gets its own tries
             return;
           }
-          recoverRef.current(true);
-        }, RESUME_STALL_MS);
+          const at = el.currentTime;
+          el.currentTime = at + 0.01;
+          resumeWatchRef.current = setTimeout(() => {
+            if (!watching()) return;
+            if (el.currentTime > at + 0.3) {
+              recoveriesRef.current = 0;
+              return;
+            }
+            stallInfoRef.current = describeElement(el);
+            recoverRef.current(true);
+          }, resuming ? RESUME_STALL_MS : FIRST_PLAY_STALL_MS);
+        }, NUDGE_AFTER_MS);
       };
       const onPause = () => {
         if (frontSlotRef.current !== slot) return;
@@ -943,6 +962,7 @@ export function SeamlessPlayer({
       // A press of play is a fresh start: a video that stalled before may be loaded afresh again.
       recoveriesRef.current = 0;
       setError(null);
+      setStallInfo(null);
       // The play is started here, in the press, which is what lets an iPhone start it; if it fails (not for want of a press), load afresh.
       front.play().catch((err: unknown) => {
         if ((err as { name?: string } | null)?.name !== "NotAllowedError") recoverRef.current(true);
@@ -1012,9 +1032,12 @@ export function SeamlessPlayer({
       clearTimeout(resumeWatchRef.current);
       // Files on this device don't expire; if one fails, loading it again won't help.
       if (localFilesRef.current || recoveriesRef.current >= MAX_RECOVERIES) {
+        // Stopped for real, so the Play button that shows starts it again rather than pausing a video that thinks it is playing.
+        videoRefs.current.forEach((el) => el?.pause());
         setBuffering(false);
         setPlaying(false);
         setError(localFilesRef.current ? "This download can't be played. Try reloading the page." : "Playback stalled. Press play to try again.");
+        setStallInfo(stallInfoRef.current);
         return;
       }
       recoveriesRef.current++;
@@ -1524,9 +1547,10 @@ export function SeamlessPlayer({
         </div>
       )}
       {manifest && error && !playing && !finished && (
-        <p role="alert" className="pointer-events-none absolute top-[calc(50%+3.5rem)] left-1/2 w-max max-w-[80vw] -translate-x-1/2 rounded-lg bg-black/70 px-3 py-1.5 text-center text-sm text-white/90">
-          {error}
-        </p>
+        <div role="alert" className="pointer-events-none absolute top-[calc(50%+3.5rem)] left-1/2 w-max max-w-[80vw] -translate-x-1/2 rounded-lg bg-black/70 px-3 py-1.5 text-center text-sm text-white/90">
+          <p>{error}</p>
+          {stallInfo && <p className="mt-1 text-[11px] text-white/60">{stallInfo}</p>}
+        </div>
       )}
       {manifest && !playing && !finished && (
         <button
