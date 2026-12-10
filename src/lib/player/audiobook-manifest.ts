@@ -1,6 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db/client";
-import { mediaFiles, titles, watchState } from "@/lib/db/schema";
+import { mediaFiles, podcasts, titles, watchState } from "@/lib/db/schema";
 import { createStorageForServer } from "@/lib/storage/server-storage";
 import { StorageReauthRequiredError } from "@/lib/storage/reauth";
 import { findSegmentAt } from "@/lib/player/timeline";
@@ -24,6 +24,8 @@ export async function buildAudiobookManifest(
 ): Promise<AudiobookResult<AudiobookManifest>> {
   const [title] = await db.select().from(titles).where(eq(titles.id, titleId)).limit(1);
   if (!title || title.kind !== "audiobook") return { ok: false, status: 404, error: "Not found" };
+  // A podcast episode is shown with its podcast's name, and its picture when the episode has none of its own.
+  const [podcast] = title.podcastId ? await db.select({ name: podcasts.name, artworkUrl: podcasts.artworkUrl }).from(podcasts).where(eq(podcasts.id, title.podcastId)).limit(1) : [];
 
   const rows = await db
     .select()
@@ -80,10 +82,11 @@ export async function buildAudiobookManifest(
       name: title.name,
       authors: title.authors ?? (title.folderAuthor ? [title.folderAuthor] : []),
       narrators: title.narrators ?? [],
-      seriesName: title.seriesName,
-      seriesPosition: title.seriesPosition,
-      coverUrl: title.posterUrl,
+      seriesName: podcast ? podcast.name : title.seriesName,
+      seriesPosition: podcast ? null : title.seriesPosition,
+      coverUrl: title.posterUrl ?? podcast?.artworkUrl ?? null,
       albumId: title.albumId,
+      podcastId: title.podcastId,
       durationSeconds,
       segments,
       chapters: title.chapters ?? [],

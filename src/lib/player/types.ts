@@ -91,6 +91,8 @@ export interface AudiobookManifest {
   coverUrl: string | null;
   /** The album a song belongs to (music libraries); null for everything else. */
   albumId: string | null;
+  /** The podcast an episode belongs to (podcast libraries; its name is the seriesName): the speed follows the podcast. */
+  podcastId?: string | null;
   durationSeconds: number;
   segments: AudiobookSegment[];
   chapters: { title: string; startSeconds: number }[];

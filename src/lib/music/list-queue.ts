@@ -3,6 +3,8 @@
 export interface ListQueue {
   ids: string[];
   index: number;
+  /** Each item starts where the listener left off (a podcast's episodes), not at the beginning (songs); nothing is readied or crossfaded ahead. */
+  resume?: boolean;
 }
 
 /** A song heard for longer than this restarts on "previous" instead of going back a song. */

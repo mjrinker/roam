@@ -18,7 +18,9 @@ import { Button } from "@/components/ui/button";
 import { Breadcrumbs } from "@/components/shell/breadcrumbs";
 import { VideoFolderView } from "@/components/library/video-folder-view";
 import { folderSortQuery, listFolder as listVideoFolder, normalizeFolderPath, parseFolderSearch, parseFolderSort } from "@/lib/libraries/folder-browse";
-import { isFileTreeLibraryKind, isPhotoLibraryKind } from "@/lib/libraries/profile";
+import { isFileTreeLibraryKind, isPhotoLibraryKind, isPodcastLibraryKind } from "@/lib/libraries/profile";
+import { listPodcasts } from "@/lib/podcasts/browse";
+import { PodcastGrid } from "@/components/podcasts/podcast-grid";
 import { MusicLibraryView } from "@/components/music/music-library-view";
 import { ChooseButton } from "@/components/choose/choose-entry";
 import { AudiobookViewTabs, AuthorGrid, parseAudiobookView } from "@/components/library/audiobook-views";
@@ -87,6 +89,24 @@ export default async function LibraryDetailPage({
     .where(and(eq(libraries.id, libraryId), libraryVisible(db, lib)))
     .limit(1);
   if (!library) notFound();
+
+  // A podcast library opens to its podcasts, the one with the newest episode first.
+  if (isPodcastLibraryKind(library.kind)) {
+    const shows = await listPodcasts(db, { actor: lib, viewer, libraryId });
+    if (!shows) notFound();
+    return (
+      <div className="flex flex-col gap-6 px-4 py-8 sm:px-8">
+        <Breadcrumbs serverId={serverId} trail={[{ label: library.name }]} className="-mb-2" />
+        <div className="flex items-center gap-3">
+          <span className="flex size-10 items-center justify-center rounded-xl bg-white/[0.06] ring-1 ring-white/10">
+            <Podcast className="size-5 text-primary" />
+          </span>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{library.name}</h1>
+        </div>
+        <PodcastGrid serverId={serverId} podcasts={shows} />
+      </div>
+    );
+  }
 
   // A photo library opens to its timeline (newest first, by month), with an Albums tab for its folders.
   const photoView = isPhotoLibraryKind(library.kind) ? (query.view === "albums" ? "albums" : query.view === "favorites" ? "favorites" : query.view === "people" ? "people" : "timeline") : null;

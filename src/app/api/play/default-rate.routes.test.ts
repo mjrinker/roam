@@ -2,7 +2,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 
-const h = vi.hoisted(() => ({ testDb: null as unknown as { db: import("@/lib/playlists/test-db").TestDb }, resolution: null as unknown, choices: [] as unknown[] }));
+const h = vi.hoisted(() => ({ testDb: null as unknown as { db: import("@/lib/playlists/test-db").TestDb }, resolution: null as unknown, choices: [] as unknown[], podcastId: null as string | null }));
 vi.mock("@/lib/db/client", async () => {
   const { createTestDb } = await import("@/lib/playlists/test-db");
   h.testDb = await createTestDb();
@@ -10,9 +10,9 @@ vi.mock("@/lib/db/client", async () => {
 });
 vi.mock("@/lib/auth/viewer", () => ({ getCurrentViewer: async () => h.resolution }));
 vi.mock("@/lib/player/manifest", () => ({ buildPlayManifest: async (...args: unknown[]) => (h.choices.push(args[6]), { ok: true, manifest: { segments: [], durationSeconds: 10 } }) }));
-vi.mock("@/lib/player/audiobook-manifest", () => ({ buildAudiobookManifest: async () => ({ ok: true, value: { segments: [], durationSeconds: 10 } }) }));
+vi.mock("@/lib/player/audiobook-manifest", () => ({ buildAudiobookManifest: async () => ({ ok: true, value: { segments: [], durationSeconds: 10, podcastId: h.podcastId } }) }));
 
-import { profiles, viewerLibrarySpeeds, viewers } from "@/lib/db/schema";
+import { podcasts, profiles, viewerLibrarySpeeds, viewerPodcastPrefs, viewers } from "@/lib/db/schema";
 import { joinServer, makeAccount, makeLibrary, makeServer, makeTitle, type TestDb } from "@/lib/playlists/test-db";
 import { GET as play } from "./[ownerKind]/[ownerId]/route";
 import { GET as bookManifest } from "../audiobooks/[id]/manifest/route";
@@ -55,6 +55,21 @@ describe("the manifests' defaultRate", () => {
     expect((await (await play(new Request("http://x"), playCtx(w.film.id))).json()).defaultRate).toBe(1.5);
     const book = await (await bookManifest(new Request("http://x"), bookCtx(w.book.id))).json();
     expect([book.defaultRate, book.libraryId]).toEqual([2.25, w.books.id]);
+  });
+  it("for a podcast's episode, is this profile's speed for the podcast, else the library's", async () => {
+    const w = await world();
+    const pods = await makeLibrary(db, w.books.serverId, "podcasts", "everyone");
+    const [pod] = await db.insert(podcasts).values({ libraryId: pods.id, source: "folder", sourceKey: "Show", name: "Show", sortKey: "show" }).returning();
+    const episode = await makeTitle(db, pods.id, { kind: "audiobook", podcastId: pod.id });
+    h.podcastId = pod.id;
+    try {
+      await db.insert(viewerLibrarySpeeds).values({ viewerId: w.me, libraryId: pods.id, speed: 1.25 });
+      expect((await (await bookManifest(new Request("http://x"), bookCtx(episode.id))).json()).defaultRate).toBe(1.25);
+      await db.insert(viewerPodcastPrefs).values({ viewerId: w.me, podcastId: pod.id, speed: 1.75 });
+      expect((await (await bookManifest(new Request("http://x"), bookCtx(episode.id))).json()).defaultRate).toBe(1.75);
+    } finally {
+      h.podcastId = null;
+    }
   });
   it("never shows another profile's speed", async () => {
     const w = await world();

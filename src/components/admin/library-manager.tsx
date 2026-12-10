@@ -64,6 +64,7 @@ const KIND_LABELS: Partial<Record<LibraryKind, string>> = {
   audiobooks: "Audiobooks",
   video: "Videos",
   music: "Music",
+  podcasts: "Podcasts",
   ebooks: "eBooks",
   audio: "Audio",
   photos: "Photos",
@@ -795,6 +796,7 @@ export function LibraryManager({
                   <option value="audiobooks">Audiobooks</option>
                   <option value="video">Other videos</option>
                   <option value="music">Music</option>
+                  <option value="podcasts">Podcasts</option>
                   <option value="ebooks">eBooks</option>
                   <option value="audio">Other audio</option>
                   <option value="photos">Photos and videos</option>
@@ -803,6 +805,8 @@ export function LibraryManager({
                   <p className="text-xs text-muted-foreground">
                     {kind === "ebooks"
                       ? "EPUB and PDF books in folders, named and described from the books themselves (title, author, series, cover), with no online lookups."
+                      : kind === "podcasts"
+                        ? "A folder per podcast with its episodes inside (Podcast/Episode.mp3), listed newest first and dated from each file's tags, a date in its name, or the file's date. A cover.jpg in a podcast's folder is its picture. Plays .mp3, .m4a and .m4b."
                       : kind === "music"
                         ? "Songs in Artist / Album folders (Artist/Album/01 - Song.mp3), grouped from the folders and tagged from the files' own tags. Albums are looked up on MusicBrainz (artist and album names only) for titles, years and cover art. Plays .mp3, .m4a and .m4b."
                         : kind === "audio"

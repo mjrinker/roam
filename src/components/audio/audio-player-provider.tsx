@@ -113,8 +113,8 @@ export interface AudioPlayerActions {
   jumpToChapter(index: number): void;
   setRate(rate: number): void;
   setSleep(request: SleepRequest): void;
-  /** Plays these titles one after another, starting at `startIndex`. */
-  playList(titleIds: string[], startIndex?: number): Promise<{ ok: boolean; error?: string }>;
+  /** Plays these titles one after another, starting at `startIndex`; with `resume`, each from where the listener left off (podcast episodes). */
+  playList(titleIds: string[], startIndex?: number, opts?: { resume?: boolean }): Promise<{ ok: boolean; error?: string }>;
   /** Next / previous song in the list being played (previous restarts a song heard for a few seconds). */
   next(): void;
   previous(): void;
@@ -429,7 +429,8 @@ export function createPlayer(
   async function prepareNext() {
     const q = e.list;
     const el = standbyEl;
-    if (!q || !el || !e.book || e.fade || e.dataSaver) return;
+    // An episode list starts each where it was left, which a song readied from its start can't do.
+    if (!q || q.resume || !el || !e.book || e.fade || e.dataSaver) return;
     const index = nextIndex(q);
     if (index === null) return;
     const titleId = q.ids[index];
@@ -652,7 +653,7 @@ export function createPlayer(
   function goTo(q: ListQueue, index: number, direction: 1 | -1) {
     q.index = index;
     patch({ listPosition: { index, length: q.ids.length } });
-    void actions.load(q.ids[index], { autoplay: true, startAt: 0 }).then((res) => {
+    void actions.load(q.ids[index], { autoplay: true, startAt: q.resume ? undefined : 0 }).then((res) => {
       if (res.ok || e.list !== q || q.index !== index) return;
       const further = direction === 1 ? nextIndex(q) : null;
       if (further !== null) return goTo(q, further, 1);
@@ -708,8 +709,9 @@ export function createPlayer(
         const { urls, resumeSeconds, ...book } = manifest;
         const { defaultRate } = book;
 
-        // Starting from nothing (the player was closed): begin at this library's speed. Moving between books or songs keeps the speed in use.
-        if (e.book === null) {
+        // Starting from nothing (the player was closed): begin at this library's speed. Moving between books or songs keeps the speed in use,
+        // except into another podcast, whose episodes play at the speed this profile chose for it.
+        if (e.book === null || (book.podcastId && book.podcastId !== e.book.podcastId)) {
           e.rate = clampRate(defaultRate ?? 1);
           patch({ rate: e.rate });
         }
@@ -738,13 +740,13 @@ export function createPlayer(
       }
     },
 
-    async playList(titleIds, startIndex = 0) {
+    async playList(titleIds, startIndex = 0, opts = {}) {
       unlockStandby();
       const index = Math.min(Math.max(startIndex, 0), titleIds.length - 1);
       if (titleIds.length === 0 || index < 0) return { ok: false, error: "Nothing to play." };
-      e.list = { ids: [...titleIds], index };
+      e.list = { ids: [...titleIds], index, ...(opts.resume ? { resume: true } : {}) };
       patch({ listPosition: { index, length: titleIds.length } });
-      return actions.load(titleIds[index], { autoplay: true, startAt: 0 });
+      return actions.load(titleIds[index], { autoplay: true, startAt: opts.resume ? undefined : 0 });
     },
     next() {
       const q = e.list;
@@ -784,7 +786,10 @@ export function createPlayer(
       if (standbyEl) applyRate(standbyEl);
       patch({ rate: e.rate });
       updatePositionState();
-      // Not saved anywhere: a speed picked while listening lasts until the player is closed (a library's own starting speed is an admin setting).
+      // A speed picked while listening lasts until the player is closed (a library's own starting speed is set apart), except for a podcast:
+      // its episodes keep the speed this profile last chose for it.
+      const podcastId = e.book?.podcastId;
+      if (podcastId) void fetch(`/api/podcasts/${podcastId}/prefs`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ speed: e.rate }) }).catch(() => undefined);
     },
 
     setSleep,
@@ -939,7 +944,7 @@ export function AudioPlayerProvider({ children, dataSaver = false }: { children:
       }
 
       // A list of songs: get the next one ready on the other element, and with crossfade on, hand over to it before this one ends.
-      if (e.list && book.segments.length === 1) {
+      if (e.list && !e.list.resume && book.segments.length === 1) {
         const remaining = segment.durationSeconds - el.currentTime;
         if (shouldPrepareNext(remaining)) void internals.prepareNext();
         if (e.next && !e.fade && !el.paused && shouldHandOver({ crossfade: e.crossfade, songSeconds: segment.durationSeconds, remainingSeconds: remaining })) {
