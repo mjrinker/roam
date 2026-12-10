@@ -18,7 +18,7 @@ import type { LibraryKind, TitleKind } from "@/lib/db/schema";
  */
 export const PLAYABLE_TITLE_KINDS: readonly TitleKind[] = ["movie", "show", "audiobook"];
 
-export const FILE_TREE_KINDS = ["video", "audio", "photos", "music", "ebooks"] as const satisfies readonly LibraryKind[];
+export const FILE_TREE_KINDS = ["video", "audio", "photos", "music", "ebooks", "podcasts"] as const satisfies readonly LibraryKind[];
 export type FileTreeKind = (typeof FILE_TREE_KINDS)[number];
 
 /**
@@ -55,6 +55,11 @@ export function libraryHasDoneState(kind: LibraryKind | null | undefined): boole
   return kind !== "photos";
 }
 
+/** Libraries of podcasts: browsed as podcasts and their episodes, newest first. */
+export function isPodcastLibraryKind(kind: LibraryKind | null | undefined): boolean {
+  return kind === "podcasts";
+}
+
 /** Libraries of songs, browsed as artists, albums and songs. */
 export function isMusicLibraryKind(kind: LibraryKind | null | undefined): boolean {
   return kind === "music";
@@ -73,7 +78,7 @@ export function isPhotoLibraryKind(kind: LibraryKind | null | undefined): boolea
 }
 
 export function isFileTreeLibraryKind(kind: LibraryKind | null | undefined): kind is FileTreeKind {
-  return kind === "video" || kind === "audio" || kind === "photos" || kind === "music" || kind === "ebooks";
+  return kind === "video" || kind === "audio" || kind === "photos" || kind === "music" || kind === "ebooks" || kind === "podcasts";
 }
 
 /** True only for the kinds that are matched against an outside service and whose titles live in a real Box folder. */

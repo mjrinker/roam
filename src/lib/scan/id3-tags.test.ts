@@ -114,6 +114,13 @@ describe("probeMp3Tags: other versions and layouts", () => {
     expect(t.year).toBe(2019);
   });
 
+  it("keeps a full date as the release date (TDRL over TDRC, a year alone is none) and a podcast's description (TDES)", async () => {
+    const both = await probe([...tag(4, [frame(4, "TDRC", text(3, utf8("2019-05-06T10:00"))), frame(4, "TDRL", text(3, utf8("2019-05-08"))), frame(4, "TDES", text(3, utf8("All about it.")))]), ...AUDIO]);
+    expect([both.year, both.date, both.description]).toEqual([2019, "2019-05-08", "All about it."]);
+    expect((await probe([...tag(4, [frame(4, "TDRC", text(3, utf8("2019-05-06T10:00")))]), ...AUDIO])).date).toBe("2019-05-06T10:00");
+    expect((await probe([...tag(4, [frame(4, "TDRC", text(3, utf8("2019")))]), ...AUDIO])).date).toBeNull();
+  });
+
   it("copes with a 2.4 file whose writer used plain (not sync-safe) frame sizes", async () => {
     const long = "L".repeat(200); // 201 bytes: a plain size that isn't a valid sync-safe one
     const f = [...tag(4, [frame(4, "TIT2", text(3, utf8(long)), { plainV24: true }), frame(4, "TPE1", text(3, utf8("Artist")), { plainV24: true })]), ...AUDIO];
@@ -227,7 +234,7 @@ describe("probeMp3Tags: artist, picture and fallbacks", () => {
   });
 
   it("returns all nulls for a file with no tags, or one that isn't tagged like an MP3 at all", async () => {
-    const none = { title: null, artist: null, album: null, year: null, genres: [], cover: null };
+    const none = { title: null, artist: null, album: null, year: null, date: null, description: null, genres: [], cover: null };
     expect(await probe(AUDIO)).toEqual(none);
     expect(await probe(bytes("RIFF....WAVEfmt "))).toEqual(none);
     expect(await probe([])).toEqual(none);

@@ -407,6 +407,8 @@ export interface Mp4Tags {
   artist: string | null;
   album: string | null;
   year: number | null;
+  /** The full release date when ©day gives one ("2024-03-05T09:30:00Z"), as written; podcasts date episodes by it. */
+  date: string | null;
   description: string | null;
   /** The genres the file names (©gen, or the numbered gnre), cleaned; empty when it names none. */
   genres: string[];
@@ -444,6 +446,7 @@ function applyText(tags: Mp4Tags, atom: string, text: string | null) {
   else if (atom === ATOM("day") && tags.year === null) {
     const y = Number(/^(\d{4})/.exec(text)?.[1]);
     if (y >= 1888 && y <= 2100) tags.year = y;
+    if (/^\d{4}-\d{2}-\d{2}/.test(text.trim())) tags.date = text.trim();
   } else if ((atom === "desc" || atom === "ldes") && tags.description === null) tags.description = text;
   else if (atom === ATOM("gen") && tags.genres.length === 0) tags.genres = normalizeGenres([text]);
 }
@@ -524,7 +527,7 @@ async function readUdtaTags(r: RangeReader, udta: Box, tags: Mp4Tags) {
 export async function probeMp4Tags(fetchRange: ByteRangeFetcher, fileSizeBytes: number): Promise<Mp4Tags> {
   const r = new RangeReader(fetchRange, fileSizeBytes);
   const moov = await findMoov(r, fileSizeBytes);
-  const tags: Mp4Tags = { title: null, artist: null, album: null, year: null, description: null, genres: [], cover: null };
+  const tags: Mp4Tags = { title: null, artist: null, album: null, year: null, date: null, description: null, genres: [], cover: null };
   try {
     for await (const child of childBoxes(r, moov, MOOV_PREFETCH)) {
       try {

@@ -285,6 +285,7 @@ export async function scanLibrary(
             }
             case "photos":
             case "music":
+            case "podcasts":
             case "ebooks":
             case "audio":
             case "video": {

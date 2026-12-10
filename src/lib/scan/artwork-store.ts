@@ -6,7 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import { and, eq, inArray, notExists } from "drizzle-orm";
-import { artworkImages, titleArtwork, titles } from "@/lib/db/schema";
+import { artworkImages, podcasts, titleArtwork, titles } from "@/lib/db/schema";
 import type { Db } from "@/lib/scan/media-files";
 
 /** The URL a title's artwork is served from; `v` changes whenever the image does, so caches never go stale. */
@@ -16,12 +16,14 @@ export function artworkUrl(titleId: string, version: Date): string {
 
 export const imageHash = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
-async function deleteOrphanImages(ex: Db, hashes: string[]): Promise<void> {
+export async function deleteOrphanImages(ex: Db, hashes: string[]): Promise<void> {
   if (hashes.length === 0) return;
   await ex.delete(artworkImages).where(
     and(
       inArray(artworkImages.hash, hashes),
-      notExists(ex.select({ one: titleArtwork.titleId }).from(titleArtwork).where(eq(titleArtwork.imageHash, artworkImages.hash)))
+      notExists(ex.select({ one: titleArtwork.titleId }).from(titleArtwork).where(eq(titleArtwork.imageHash, artworkImages.hash))),
+      // A podcast's folder picture is kept here too.
+      notExists(ex.select({ one: podcasts.id }).from(podcasts).where(eq(podcasts.artworkImageHash, artworkImages.hash)))
     )
   );
 }

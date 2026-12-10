@@ -33,7 +33,7 @@ const bytea = customType<{ data: Buffer; driverData: Buffer }>({
   },
 });
 
-export const libraryKindEnum = pgEnum("library_kind", ["movies", "shows", "audiobooks", "video", "audio", "photos", "music", "ebooks"]);
+export const libraryKindEnum = pgEnum("library_kind", ["movies", "shows", "audiobooks", "video", "audio", "photos", "music", "ebooks", "podcasts"]);
 // Who may see a library: everyone on the server, or only server admins and the accounts listed in library_members.
 export const libraryAccessEnum = pgEnum("library_access", ["everyone", "restricted"]);
 export const titleKindEnum = pgEnum("title_kind", ["movie", "show", "audiobook", "photo", "ebook"]);
@@ -468,6 +468,12 @@ export const titles = pgTable(
     albumId: uuid("album_id").references((): AnyPgColumn => musicAlbums.id, { onDelete: "set null" }),
     trackNumber: integer("track_number"),
     discNumber: integer("disc_number"),
+    // Podcast libraries: the podcast an episode belongs to (from its folder, or its feed), and when it came out. releasedAtSource says where
+    // the date came from, so a better one replaces a guess but never the reverse: 'storage' (the file's date) < 'name' (a date in the file
+    // name) < 'tag' (the file's own tags) < 'feed' (the podcast's feed).
+    podcastId: uuid("podcast_id").references((): AnyPgColumn => podcasts.id, { onDelete: "set null" }),
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+    releasedAtSource: text("released_at_source").$type<"storage" | "name" | "tag" | "feed">(),
     // The scan cycle (libraries.scan_cycle_id) in which this video was last seen in Box.
     lastSeenCycle: uuid("last_seen_cycle"),
     // When a scan first found this video gone from Box (null while it is present). Cleanup waits a
@@ -554,8 +560,67 @@ export const titles = pgTable(
     index("titles_library_taken_idx").on(t.libraryId, t.takenAt.desc(), t.id.desc()),
     // An album's tracks, in order.
     index("titles_album_idx").on(t.albumId, t.discNumber, t.trackNumber),
+    // A podcast's episodes, newest first.
+    index("titles_podcast_idx").on(t.podcastId, t.releasedAt.desc()),
   ]
 );
+
+// ── podcasts ─────────────────────────────────────────────────────────────
+// A podcast in a podcast library: a folder of episode files in the storage (source 'folder', keyed by the folder's path in the library), or a
+// feed the library follows (source 'feed', keyed by its address), whose episodes play from the publisher. Its episodes are titles (kind
+// 'audiobook', like songs) pointing here. What a match in the Apple Podcasts directory adds (author, description, artwork, the feed) never
+// replaces what the folder itself says (a cover picture in it, or a name an admin gave).
+export const podcasts = pgTable(
+  "podcasts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    libraryId: uuid("library_id")
+      .notNull()
+      .references(() => libraries.id, { onDelete: "cascade" }),
+    source: text("source").$type<"folder" | "feed">().notNull(),
+    // The folder's path in the library (source 'folder'), or the feed's address (source 'feed'): what ties it to its episodes from scan to scan.
+    sourceKey: text("source_key").notNull(),
+    name: text("name").notNull(),
+    sortKey: text("sort_key").notNull(),
+    author: text("author"),
+    description: text("description"),
+    // The cover shown: a picture in the folder (artworkSource 'folder') wins over the directory's ('online') or the feed's ('feed').
+    artworkUrl: text("artwork_url"),
+    artworkSource: text("artwork_source").$type<"folder" | "online" | "feed">(),
+    // The folder's own picture, kept in artwork_images (by hash) and served from /api/podcasts/<id>/artwork; when it was read, so an
+    // unchanged picture isn't fetched again.
+    artworkImageHash: text("artwork_image_hash"),
+    artworkReadAt: timestamp("artwork_read_at", { withTimezone: true }),
+    websiteUrl: text("website_url"),
+    feedUrl: text("feed_url"),
+    appleId: integer("apple_id"),
+    matchStatus: text("match_status").$type<"pending" | "matched" | "unmatched">().notNull().default("pending"),
+    matchAttempts: integer("match_attempts").notNull().default(0),
+    matchAttemptedAt: timestamp("match_attempted_at", { withTimezone: true }),
+    // Feeds only: when its episodes were last read, and what went wrong the last time (null when it worked).
+    fetchedAt: timestamp("fetched_at", { withTimezone: true }),
+    fetchError: text("fetch_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("podcasts_library_source_idx").on(t.libraryId, t.source, t.sourceKey), index("podcasts_library_sort_idx").on(t.libraryId, t.sortKey)]
+).enableRLS();
+
+// What a profile chose for one podcast: the speed its episodes play at (null: the library's), and whether its episodes are listed oldest first.
+export const viewerPodcastPrefs = pgTable(
+  "viewer_podcast_prefs",
+  {
+    viewerId: uuid("viewer_id")
+      .notNull()
+      .references(() => viewers.id, { onDelete: "cascade" }),
+    podcastId: uuid("podcast_id")
+      .notNull()
+      .references(() => podcasts.id, { onDelete: "cascade" }),
+    speed: real("speed"),
+    oldestFirst: boolean("oldest_first").notNull().default(false),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.viewerId, t.podcastId] })]
+).enableRLS();
 
 // ── music_artists / music_albums ─────────────────────────────────────────
 // The Artist > Album grouping of a music library, derived from its folder layout (see lib/music). Tracks are

@@ -38,7 +38,7 @@ describe("probeMp4Tags", () => {
       box("udta", isoMeta(textItem("nam", "Beach Day"), textItem("day", "2019-07-04T10:00:00Z"), textItem("desc", "Waves and sand."), box("covr", data(13, JPEG))))
     );
     const tags = await probe(bytes);
-    expect(tags).toMatchObject({ title: "Beach Day", year: 2019, description: "Waves and sand." });
+    expect(tags).toMatchObject({ title: "Beach Day", year: 2019, date: "2019-07-04T10:00:00Z", description: "Waves and sand." });
     expect(tags.cover?.contentType).toBe("image/jpeg");
     expect(Array.from(tags.cover!.bytes)).toEqual(JPEG);
   });
@@ -93,8 +93,8 @@ describe("probeMp4Tags", () => {
   });
 
   it("returns all nulls for a file with no tags", async () => {
-    expect(await probe(file())).toEqual({ title: null, artist: null, album: null, year: null, description: null, genres: [], cover: null });
-    expect(await probe(file(box("udta", [])))).toEqual({ title: null, artist: null, album: null, year: null, description: null, genres: [], cover: null });
+    expect(await probe(file())).toEqual({ title: null, artist: null, album: null, year: null, date: null, description: null, genres: [], cover: null });
+    expect(await probe(file(box("udta", [])))).toEqual({ title: null, artist: null, album: null, year: null, date: null, description: null, genres: [], cover: null });
   });
 
   it("keeps what it read before a malformed section instead of failing", async () => {

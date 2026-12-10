@@ -16,6 +16,7 @@ import { probeMp3Tags } from "@/lib/scan/id3-tags";
 import { probeMp4Tags } from "@/lib/scan/mp4-duration";
 import { storeArtwork } from "@/lib/scan/artwork-store";
 import { VIDEO_PROFILE, type TreeProfile } from "@/lib/scan/tree-profile";
+import { releaseDateFromTag } from "@/lib/podcasts/dates";
 
 export const MAX_TAG_ATTEMPTS = 3;
 /**
@@ -49,6 +50,8 @@ interface FileTags {
   artist: string | null;
   album: string | null;
   year: number | null;
+  /** The full release date the file's tags give, as written (audio and MP4; podcasts date episodes by it). */
+  date?: string | null;
   description: string | null;
   /** The genres the file names (audio only; empty for everything else). */
   genres?: string[];
@@ -74,9 +77,7 @@ async function readFileTags(
   // A PDF's picture comes from Box's own thumbnail (the pass below); its name stays the file's.
   if (container === "pdf") return { title: null, artist: null, album: null, year: null, description: null, cover: null };
   // An MP3 can only be in an audio library (video libraries don't accept the extension), so the file type decides.
-  if (container === "mp3") {
-    return { ...(await probeMp3Tags(fetchRange, size)), description: null };
-  }
+  if (container === "mp3") return probeMp3Tags(fetchRange, size);
   return probeMp4Tags(fetchRange, size);
 }
 
@@ -92,6 +93,21 @@ function titleColumns(tags: FileTags, profile: TreeProfile, currentName: string)
     ...(tags.year ? { year: tags.year } : {}),
     ...(tags.description ? { overview: tags.description } : {}),
   };
+  if (profile.groupsIntoPodcasts) {
+    // An episode: the album names its podcast (used to group loose files), and the tags' date is when it came out (beating a guess from
+    // the file's name or date, but never a date from the podcast's feed).
+    const released = releaseDateFromTag(tags.date);
+    return {
+      ...base,
+      seriesName: tags.album?.toWellFormed() ?? null,
+      ...(released
+        ? {
+            releasedAt: sql`CASE WHEN ${titles.releasedAtSource} = 'feed' THEN ${titles.releasedAt} ELSE ${released.toISOString()}::timestamptz END`,
+            releasedAtSource: sql`CASE WHEN ${titles.releasedAtSource} = 'feed' THEN 'feed' ELSE 'tag' END`,
+          }
+        : {}),
+    };
+  }
   if (!profile.artistAsAuthor) return base;
   const effectiveTitle = (tags.title ?? currentName).trim().toLowerCase();
   const album = tags.album && tags.album.trim().toLowerCase() !== effectiveTitle ? tags.album : null;

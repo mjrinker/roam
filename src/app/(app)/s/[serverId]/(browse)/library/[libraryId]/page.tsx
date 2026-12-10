@@ -5,7 +5,7 @@ import { and, asc, count, eq, inArray, isNotNull, max, ne, sum } from "drizzle-o
 import { describeVersions } from "@/lib/player/versions";
 import { notFound } from "next/navigation";
 import { z } from "zod";
-import { AudioLines, Clapperboard, Film, BookOpen, Headphones, Images, Music, Tv } from "lucide-react";
+import { AudioLines, Clapperboard, Film, BookOpen, Headphones, Images, Music, Podcast, Tv } from "lucide-react";
 import { db } from "@/lib/db/client";
 import { watchedShowIds } from "@/lib/watch/shows";
 import { episodes, libraries, mediaFiles, seasons, titles, watchState } from "@/lib/db/schema";
@@ -43,8 +43,8 @@ import {
   type LibraryBrowserItem,
 } from "@/components/library/library-browser";
 
-const KIND_ICON = { movies: Film, shows: Tv, audiobooks: Headphones, video: Clapperboard, audio: AudioLines, photos: Images, music: Music, ebooks: BookOpen } as const;
-const KIND_LABEL = { movies: "Movies", shows: "TV Shows", audiobooks: "Audiobooks", video: "Videos", audio: "Audio", photos: "Photos", music: "Music", ebooks: "eBooks" } as const;
+const KIND_ICON = { movies: Film, shows: Tv, audiobooks: Headphones, video: Clapperboard, audio: AudioLines, photos: Images, music: Music, ebooks: BookOpen, podcasts: Podcast } as const;
+const KIND_LABEL = { movies: "Movies", shows: "TV Shows", audiobooks: "Audiobooks", video: "Videos", audio: "Audio", photos: "Photos", music: "Music", ebooks: "eBooks", podcasts: "Podcasts" } as const;
 
 const folderCursorSchema = z.object({ key: z.string().max(1000).regex(/^[^\u0000]*$/), id: z.string().uuid() });
 

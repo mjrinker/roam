@@ -21,6 +21,7 @@ import type { StorageEntry, StorageProvider } from "@/lib/storage/provider";
 import { PLAYABLE_TITLE_KINDS } from "@/lib/libraries/profile";
 import { boxTakenAt, photoThumbUrl, thumbVersion } from "@/lib/photos/urls";
 import { looksLikeScreenshotName } from "@/lib/photos/screenshots";
+import { releaseDateFromFileName } from "@/lib/podcasts/dates";
 import { naturalSortKey } from "@/lib/libraries/sort-key";
 import { releaseArtwork } from "@/lib/scan/artwork-store";
 import { isBrowserFriendlyVariant, stripVariantSuffix } from "@/lib/scan/conventions";
@@ -38,6 +39,8 @@ import { organizeMusicLibrary } from "@/lib/music/organize";
 import { readPhotoMetadata } from "@/lib/scan/photo-meta";
 import { readTagsAndArtwork } from "@/lib/scan/video-artwork";
 import { syncMusicSidecars } from "@/lib/scan/music-sidecars";
+import { organizePodcastLibrary } from "@/lib/podcasts/organize";
+import { syncPodcastFolderArt } from "@/lib/podcasts/folder-art";
 import { decodeSub, encodeSub, walkVideoTree } from "@/lib/scan/video-walk";
 import { CONTENTION_CODES, retryOnContention } from "@/lib/playlists/retry";
 
@@ -149,6 +152,14 @@ export async function syncVideoDirectory(
     const scannedAt = new Date();
     // Photo libraries date every item at once (Box's date, else now), so the timeline works before any metadata is read.
     const dated = (f: StorageEntry) => (profile.photoMeta ? { takenAt: boxTakenAt(f, scannedAt).at, takenAtSource: boxTakenAt(f, scannedAt).source } : {});
+    // A podcast episode is dated at once by a date in its name, else the storage's date for the file; its tags (read later) or its feed do better.
+    const released = (f: StorageEntry) => {
+      if (!profile.groupsIntoPodcasts) return {};
+      const fromName = releaseDateFromFileName(f.name);
+      if (fromName) return { releasedAt: fromName, releasedAtSource: "name" as const };
+      const stored = f.createdAt ?? f.modifiedAt;
+      return stored ? { releasedAt: stored, releasedAtSource: "storage" as const } : {};
+    };
 
     const keyOf = (f: StorageEntry) => `file:${f.id}`;
     // What each file was last time (only titles of THIS library: another library's rows are left alone).
@@ -186,6 +197,7 @@ export async function syncVideoDirectory(
               nameSource: "filename" as const,
               ratingAges: rating,
               ...dated(f),
+              ...released(f),
               ...(profile.photoMeta ? { isScreenshot: looksLikeScreenshotName(f.name) } : {}),
               ...(cycleId !== null ? { lastSeenCycle: cycleId } : {}),
             };
@@ -213,6 +225,12 @@ export async function syncVideoDirectory(
                   // A date read from the picture itself is never replaced by Box's; a scan-time guess never replaces a date we already have.
                   takenAt: sql`CASE WHEN ${titles.takenAtSource} IN ('exif', 'name', 'manual') THEN ${titles.takenAt} WHEN excluded.taken_at_source = 'scan' THEN COALESCE(${titles.takenAt}, excluded.taken_at) ELSE excluded.taken_at END`,
                   takenAtSource: sql`CASE WHEN ${titles.takenAtSource} IN ('exif', 'name', 'manual') THEN ${titles.takenAtSource} WHEN excluded.taken_at_source = 'scan' THEN COALESCE(${titles.takenAtSource}, 'scan') ELSE excluded.taken_at_source END`,
+                }
+              : {}),
+            ...(profile.groupsIntoPodcasts
+              ? {
+                  releasedAt: sql`CASE WHEN ${titles.releasedAtSource} IN ('tag', 'feed') THEN ${titles.releasedAt} ELSE COALESCE(excluded.released_at, ${titles.releasedAt}) END`,
+                  releasedAtSource: sql`CASE WHEN ${titles.releasedAtSource} IN ('tag', 'feed') THEN ${titles.releasedAtSource} ELSE COALESCE(excluded.released_at_source, ${titles.releasedAtSource}) END`,
                 }
               : {}),
             // Found to be a screenshot, it stays one (the picture's own note or size may be what said so, which the name alone doesn't).
@@ -413,6 +431,10 @@ export async function syncVideoTopFolder(
         if (r.conflicts > 0) opts.errors.push(`${where}: ${conflictNote(r.conflicts)}`);
         // Lyrics and a cover picture beside the songs (Plex's naming).
         if ((opts.profile ?? VIDEO_PROFILE).groupsIntoAlbums && "fetchByteRange" in provider) await syncMusicSidecars(provider as Pick<StorageProvider, "fetchByteRange">, libraryId, dir.entries);
+        // A podcast's folder is a top folder of the library: its picture (cover.jpg and the like) is the podcast's.
+        if ((opts.profile ?? VIDEO_PROFILE).groupsIntoPodcasts && dir.namePath.length === 0 && "fetchByteRange" in provider) {
+          await syncPodcastFolderArt(provider as Pick<StorageProvider, "fetchByteRange">, libraryId, libraryPath(top.name, []), dir.entries);
+        }
       } catch (err) {
         if (err instanceof StorageReauthRequiredError) throw err;
         result.hadErrors = true;
@@ -485,6 +507,8 @@ export async function probeVideoLibrary(
   // waiting for the end of those left a new library empty for a long time. It is grouped again after the tags (below), which can name the
   // artist of a track in the top folder.
   if (profile.groupsIntoAlbums) await organizeMusicLibrary(libraryId, Math.min(deadline, Date.now() + EARLY_ORGANIZE_MS));
+  // A podcast library likewise: its podcasts come from the folders, so they show before every episode is read.
+  if (profile.groupsIntoPodcasts) await organizePodcastLibrary(libraryId, Math.min(deadline, Date.now() + EARLY_ORGANIZE_MS));
 
   const pendingTitleFiles = await db
     .select({ file: mediaFiles })
@@ -532,6 +556,11 @@ export async function probeVideoLibrary(
     incomplete = !(await organizeMusicLibrary(libraryId, deadline)).complete || incomplete;
     // ...then names, years, track titles and covers from MusicBrainz for the albums found.
     incomplete = (await enrichMusicLibrary(libraryId, deadline, errors)) || incomplete;
+  }
+
+  // Podcast libraries: episodes into podcasts again (a loose file's tags name its podcast), then each podcast looked up in the directory.
+  if (profile.groupsIntoPodcasts) {
+    incomplete = !(await organizePodcastLibrary(libraryId, deadline)).complete || incomplete;
   }
 
   // Photo libraries: when each picture was taken and how big it is, from the picture itself.

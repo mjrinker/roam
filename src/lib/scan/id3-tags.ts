@@ -26,12 +26,16 @@ export interface AudioTags {
   artist: string | null;
   album: string | null;
   year: number | null;
+  /** The full release date when the tag gives one (TDRL, else TDRC: "2024-03-05"), as the tag wrote it; podcasts date episodes by it. */
+  date: string | null;
+  /** A podcast episode's description (TDES, the frame podcast apps write). */
+  description: string | null;
   /** The genres the tag names ("Rock"), cleaned and without repeats; empty when it names none. */
   genres: string[];
   cover: { contentType: "image/jpeg" | "image/png"; bytes: Uint8Array } | null;
 }
 
-const empty = (): AudioTags => ({ title: null, artist: null, album: null, year: null, genres: [], cover: null });
+const empty = (): AudioTags => ({ title: null, artist: null, album: null, year: null, date: null, description: null, genres: [], cover: null });
 
 // ── helpers ──────────────────────────────────────────────────────────────
 
@@ -53,6 +57,8 @@ function deUnsync(b: Uint8Array): Uint8Array {
 }
 
 const clean = (text: string, max = MAX_TEXT): string | null => cleanTagString(text, max);
+/** An episode's description can run long; more than this is cut. */
+const MAX_DESCRIPTION = 4000;
 
 /** Decodes an ID3 text field to its values (a field may hold several, separated by NUL). */
 function decodeText(b: Uint8Array, encoding: number): string[] {
@@ -131,12 +137,14 @@ function readPicture(body: Uint8Array, v22: boolean): Pic | null {
   return contentType ? { type, contentType, bytes: bytes.slice() } : null;
 }
 
-const TEXT_IDS: Record<string, "title" | "artist" | "artist2" | "album" | "year" | "genre"> = {
+const TEXT_IDS: Record<string, "title" | "artist" | "artist2" | "album" | "year" | "release" | "description" | "genre"> = {
   TIT2: "title", TT2: "title",
   TPE1: "artist", TP1: "artist",
   TPE2: "artist2", TP2: "artist2",
   TALB: "album", TAL: "album",
   TDRC: "year", TYER: "year", TYE: "year",
+  TDRL: "release",
+  TDES: "description",
   TCON: "genre", TCO: "genre",
 };
 
@@ -199,6 +207,12 @@ function parseV2(
       if (values.length === 0) continue;
       if (kind === "year") {
         if (out.year === null) out.year = yearOf(values[0]);
+        // A full recording date is the release date unless a release frame says otherwise.
+        if (out.date === null && /^\d{4}-\d{2}-\d{2}/.test(values[0])) out.date = values[0].trim();
+      } else if (kind === "release") {
+        if (/^\d{4}-\d{2}-\d{2}/.test(values[0])) out.date = values[0].trim();
+      } else if (kind === "description") {
+        out.description ??= clean(values.join("\n"), MAX_DESCRIPTION);
       } else if (kind === "genre") {
         if (out.genres.length === 0) out.genres = normalizeGenres(values);
       } else if (kind === "artist2") {

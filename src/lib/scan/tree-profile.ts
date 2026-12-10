@@ -41,6 +41,8 @@ export interface TreeProfile {
   artistAsAuthor: boolean;
   /** A music library: after tags are read, tracks are grouped into artists and albums from the folder layout (Artist / Album / track). */
   groupsIntoAlbums: boolean;
+  /** A podcast library: episodes are grouped into podcasts by their top folder, and dated (see lib/podcasts/organize). */
+  groupsIntoPodcasts?: boolean;
   /** The name and year a file gets before its tags are read; default is the file name tidied (see titleFromFileName). */
   nameFromFile?(fileName: string): string;
   /** Carry a file's embedded chapters (m4b chapters, MP3 CHAP frames) onto its title, where the audio player reads them. */
@@ -103,6 +105,19 @@ export const MUSIC_PROFILE: TreeProfile = {
   nameFromFile: (fileName) => parseTrackFileName(fileName).title,
   // A song's chapters (if any) mean nothing to a listener.
   chapters: false,
+};
+
+/**
+ * Podcasts: a folder per podcast, its episodes inside (in folders of their own too, if wanted). An episode plays like a one-part audiobook,
+ * so playback, progress, playlists and search work unchanged.
+ */
+export const PODCASTS_PROFILE: TreeProfile = {
+  ...AUDIO_PROFILE,
+  libraryKind: "podcasts",
+  noun: { one: "episode", many: "episodes" },
+  // A podcast's tags name the show as the artist and album: neither is an episode's author or series.
+  artistAsAuthor: false,
+  groupsIntoPodcasts: true,
 };
 
 /** RAW camera files, TIFF, BMP, AVIF: pictures Roam can't show (Box makes no usable preview for most of them). */
@@ -168,6 +183,8 @@ export function treeProfileFor(kind: FileTreeKind): TreeProfile {
       return MUSIC_PROFILE;
     case "ebooks":
       return EBOOKS_PROFILE;
+    case "podcasts":
+      return PODCASTS_PROFILE;
     default:
       return assertNever(kind);
   }
