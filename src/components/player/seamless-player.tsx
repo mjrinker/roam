@@ -42,6 +42,7 @@ import { applyLocalFiles, localVideoFor, offlineVideoManifest, openLocalFiles, t
 import { queueProgress } from "@/lib/offline/sync";
 import type { PlayManifest, PlayOwnerKind } from "@/lib/player/types";
 import { unsupportedCodecsParam } from "@/lib/player/codec-query";
+import { createLinkExpiry } from "@/lib/player/link-expiry";
 import {
   crossedVirtualEnd,
   remainingInSegment,
@@ -176,6 +177,11 @@ function formatTime(totalSeconds: number) {
 // Which of the known-problem audio codecs THIS browser can't decode. Tested
 // per codec (Safari plays AC-3 but not DTS), and computed once — the server
 // uses it to hand back a remuxed copy of any file whose audio is one of them.
+/** A press of play that hasn't got the picture moving after this long is loaded afresh (see onPlay). */
+const RESUME_STALL_MS = 8_000;
+/** Fresh loads tried after a press of play before giving up and asking for another. */
+const MAX_RECOVERIES = 2;
+
 function playManifestUrl(ownerKind: PlayOwnerKind, ownerId: string, version?: string, extraSkip?: string, dataSaver?: "1" | "0" | null): string {
   const params = new URLSearchParams(unsupportedCodecsParam());
   if (extraSkip) params.set("skip", extraSkip);
@@ -333,6 +339,14 @@ export function SeamlessPlayer({
   // The downloaded files this video is playing from, if any (their addresses are let go when the video changes).
   const localFilesRef = useRef<LocalFiles | null>(null);
   const switchTokenRef = useRef(0);
+  // When each storage link this video was given runs out, so a part left paused past it is loaded afresh before playing on.
+  const linkExpiryRef = useRef(createLinkExpiry());
+  // Loads the video afresh where it is (see recover below); a ref, so the element's event handlers, set up earlier, can call it.
+  const recoverRef = useRef<(play: boolean) => void>(() => undefined);
+  // Checks that a press of play really got the picture moving again; cleared when it pauses.
+  const resumeWatchRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Fresh loads tried since the viewer last pressed play, so a video that can't play doesn't reload for ever.
+  const recoveriesRef = useRef(0);
   // The viewer pressed back and the page behind is still loading.
   const [leaving, setLeaving] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -427,6 +441,7 @@ export function SeamlessPlayer({
       }
       setUnavailable(null);
       manifestRef.current = data;
+      linkExpiryRef.current.note(data);
       setManifest(data);
       if (!rateTouchedRef.current) setRate(clampSpeed(data.defaultRate ?? 1));
     })();
@@ -436,6 +451,8 @@ export function SeamlessPlayer({
       // let go of its files and start the next from a clean slate (not "playing", not "finished").
       flushRef.current();
       hasPlayedRef.current = false;
+      recoveriesRef.current = 0;
+      clearTimeout(resumeWatchRef.current);
       manifestRef.current = null;
       virtualEndFiredRef.current = false;
       videos.forEach((el) => {
@@ -732,12 +749,35 @@ export function SeamlessPlayer({
       };
       const onPlay = () => {
         if (frontSlotRef.current !== slot) return;
+        const resuming = hasPlayedRef.current;
         hasPlayedRef.current = true;
         setPlaying(true);
         showControls();
+        // However it was started (the Play button, the lock screen, headphones): a part whose link ran out while it sat paused can't
+        // carry on from it, and an iPhone just sits there. Load the same place afresh and play.
+        if (!localFilesRef.current && linkExpiryRef.current.expired(el.currentSrc || el.src)) {
+          el.pause();
+          recoverRef.current(true);
+          return;
+        }
+        // Playing again after a pause, an iPhone can also leave the picture frozen (the paused download was dropped while the app was
+        // in the background). If it hasn't moved a little later, load the same place afresh.
+        if (!resuming) return;
+        clearTimeout(resumeWatchRef.current);
+        const from = el.currentTime;
+        resumeWatchRef.current = setTimeout(() => {
+          if (frontSlotRef.current !== slot || el.paused || el.seeking || document.hidden) return;
+          if (el.currentTime > from + 0.3) {
+            recoveriesRef.current = 0; // it is playing: a later stall gets its own tries
+            return;
+          }
+          recoverRef.current(true);
+        }, RESUME_STALL_MS);
       };
       const onPause = () => {
-        if (frontSlotRef.current === slot) setPlaying(false);
+        if (frontSlotRef.current !== slot) return;
+        clearTimeout(resumeWatchRef.current);
+        setPlaying(false);
       };
       const onWaiting = () => {
         if (frontSlotRef.current === slot) setBuffering(true);
@@ -766,17 +806,8 @@ export function SeamlessPlayer({
       };
       const onError = () => {
         if (frontSlotRef.current !== slot) return;
-        // Segment URL likely expired mid-playback — re-fetch a fresh
-        // manifest and resume from the current global position.
-        setError("Reconnecting…");
-        fetch(playManifestUrl(ownerKind, ownerId, manifestRef.current?.version, extraSkipRef.current, dataSaverParamRef.current))
-          .then((r) => r.json())
-          .then((data: PlayManifest) => {
-            manifestRef.current = data;
-            setManifest(data);
-            setError(null);
-          })
-          .catch(() => setError("Playback failed. Try reloading the page."));
+        // Most likely the part's link ran out: load the same place afresh, playing on if it was playing.
+        recoverRef.current(playingRef.current);
       };
 
       el.addEventListener("timeupdate", onTimeUpdate);
@@ -821,6 +852,7 @@ export function SeamlessPlayer({
       const fresh: PlayManifest = await res.json();
       fresh.resumeSeconds = currentGlobal;
       manifestRef.current = fresh;
+      linkExpiryRef.current.note(fresh);
       // Note: we don't reset the currently-playing element (it's still
       // valid); this just refreshes the URLs used for the *next* preload.
     }, refreshInMs);
@@ -875,8 +907,16 @@ export function SeamlessPlayer({
     const front = videoRefs.current[frontSlotRef.current];
     if (!front) return;
     clearTimeout(swapWatchRef.current);
-    if (front.paused) void front.play();
-    else front.pause();
+    clearTimeout(resumeWatchRef.current);
+    if (front.paused) {
+      // A press of play is a fresh start: a video that stalled before may be loaded afresh again.
+      recoveriesRef.current = 0;
+      setError(null);
+      // The play is started here, in the press, which is what lets an iPhone start it; if it fails (not for want of a press), load afresh.
+      front.play().catch((err: unknown) => {
+        if ((err as { name?: string } | null)?.name !== "NotAllowedError") recoverRef.current(true);
+      });
+    } else front.pause();
   }, []);
 
   const seekTo = useCallback((targetGlobal: number) => {
@@ -928,6 +968,54 @@ export function SeamlessPlayer({
     const seg = m?.segments[segIndexRef.current];
     return m && seg && front ? seg.startSeconds + toLocalTime(seg, front.currentTime) : 0;
   }, []);
+
+  /**
+   * Loads the video afresh at the place it is at, with new links, and plays on if `play`: for a part whose link ran out while it was
+   * paused, a file that failed, or a picture that froze. Gives up after a few tries without a press of play, and says so.
+   */
+  const recover = useCallback(
+    async (play: boolean) => {
+      const m = manifestRef.current;
+      if (!m) return;
+      clearTimeout(resumeWatchRef.current);
+      // Files on this device don't expire; if one fails, loading it again won't help.
+      if (localFilesRef.current || recoveriesRef.current >= MAX_RECOVERIES) {
+        setBuffering(false);
+        setPlaying(false);
+        setError(localFilesRef.current ? "This download can't be played. Try reloading the page." : "Playback stalled. Press play to try again.");
+        return;
+      }
+      recoveriesRef.current++;
+      const at = currentGlobalTime();
+      const token = ++switchTokenRef.current;
+      setError(null);
+      setBuffering(true);
+      const res = await fetch(playManifestUrl(ownerKind, ownerId, m.version, extraSkipRef.current, dataSaverParamRef.current)).catch(() => null);
+      if (token !== switchTokenRef.current || manifestRef.current?.ownerId !== m.ownerId) return; // another video opened, or another reload began
+      if (!res?.ok) {
+        setBuffering(false);
+        setPlaying(false);
+        setError("Couldn't reconnect. Press play to try again.");
+        return;
+      }
+      const data: PlayManifest = await res.json();
+      if (token !== switchTokenRef.current || manifestRef.current?.ownerId !== m.ownerId) return;
+      data.resumeSeconds = Math.min(at, Math.max(0, data.durationSeconds - 1));
+      resumePlayingRef.current = play;
+      videoRefs.current.forEach((el) => el?.pause());
+      segIndexRef.current = 0;
+      // The same video: the subtitles the viewer has on (or off) stay as they are.
+      subtitlesAppliedFor.current = data;
+      manifestRef.current = data;
+      linkExpiryRef.current.note(data);
+      setManifest(data);
+    },
+    [ownerKind, ownerId, currentGlobalTime]
+  );
+  useEffect(() => {
+    recoverRef.current = (play) => void recover(play);
+  }, [recover]);
+  useEffect(() => () => clearTimeout(resumeWatchRef.current), []);
 
   // Watching together: a room (from an invite link, or one the viewer starts) keeps this player in step with the others.
   const [roomId, setRoomId] = useState<string | null>(room ?? null);
@@ -1204,6 +1292,7 @@ export function SeamlessPlayer({
       videoRefs.current.forEach((el) => el?.pause());
       segIndexRef.current = 0;
       manifestRef.current = data;
+      linkExpiryRef.current.note(data);
       setManifest(data);
     },
     [ownerKind, ownerId, currentGlobalTime]
@@ -1401,6 +1490,11 @@ export function SeamlessPlayer({
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <Loader2 className="size-12 animate-spin text-white/80 drop-shadow-lg" />
         </div>
+      )}
+      {manifest && error && !playing && !finished && (
+        <p role="alert" className="pointer-events-none absolute top-[calc(50%+3.5rem)] left-1/2 w-max max-w-[80vw] -translate-x-1/2 rounded-lg bg-black/70 px-3 py-1.5 text-center text-sm text-white/90">
+          {error}
+        </p>
       )}
       {manifest && !playing && !finished && (
         <button
