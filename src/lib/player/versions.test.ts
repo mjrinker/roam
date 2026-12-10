@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultVersionRows, describeVersions, effectiveHeight, groupRowsByVersion, pickVersion } from "./versions";
+import { defaultVersionRows, describeVersions, effectiveHeight, groupRowsByVersion, MAX_CHOSEN_MBPS, pickVersion, streamableVersions, versionMbps } from "./versions";
 
 const row = (versionLabel: string, width: number | null = null, height: number | null = null) => ({ versionLabel, width, height });
 
@@ -66,5 +66,28 @@ describe("defaultVersionRows and grouping", () => {
   it("works out a height from width alone", () => {
     expect(effectiveHeight(3840, null)).toBe(2160);
     expect(effectiveHeight(null, null)).toBeNull();
+  });
+});
+
+describe("leaving out a version too heavy to stream when the player chooses", () => {
+  const row = (versionLabel: string, boxFileId: string, sizeBytes: number | null, durationSeconds: number | null) => ({ versionLabel, width: null, height: null, boxFileId, sizeBytes, durationSeconds });
+  it("works out each version's bitrate from its files, each file once", () => {
+    const mbps = versionMbps([
+      row("1080p", "a", 1_817_438_969, 523), // David's 1080p parts: ~27.8 Mbps
+      row("1080p", "b", 1_821_030_211, 533),
+      row("720p", "c", 1_298_263_593, 3078),
+      row("720p", "c", 1_298_263_593, 3078), // the same file for a second owner: counted once
+      row("480p", "d", null, 3139),
+    ]);
+    expect(mbps.get("1080p")).toBeCloseTo(27.6, 0);
+    expect(mbps.get("720p")).toBeCloseTo(3.37, 1);
+    expect(mbps.get("480p")).toBeNull();
+  });
+  it("keeps versions within the limit (and those of unknown rate), or all of them when none is", () => {
+    const v = (label: string, height: number) => ({ label, name: label, height });
+    const versions = [v("1080p", 1080), v("720p", 720), v("480p", 480)];
+    expect(streamableVersions(versions, new Map([["1080p", MAX_CHOSEN_MBPS + 7], ["720p", 3.4], ["480p", null]])).map((x) => x.label)).toEqual(["720p", "480p"]);
+    expect(pickVersion(streamableVersions(versions, new Map([["1080p", 27]])), null, 1080)).toBe("720p");
+    expect(streamableVersions(versions, new Map([["1080p", 30], ["720p", 25], ["480p", 21]]))).toHaveLength(3);
   });
 });

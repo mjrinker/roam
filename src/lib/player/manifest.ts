@@ -17,7 +17,7 @@ import { skipSegmentsFor } from "@/lib/skipdb/client";
 import { SKIP_KINDS, detectedMarksFromRows, fillDetected, preferOwn, skipMarksFromRows } from "@/lib/skipdb/marks";
 import { normalizeAutoSkip } from "@/lib/skipdb/active";
 import { shouldUseVariant } from "@/lib/player/variant-selection";
-import { describeVersions, offeredRows, pickVersion, withoutUndecodableVideo } from "@/lib/player/versions";
+import { describeVersions, offeredRows, pickVersion, streamableVersions, versionMbps, withoutUndecodableVideo } from "@/lib/player/versions";
 import { isVideoCodecToken } from "@/lib/scan/codec-support";
 
 /** How long to wait for Box to make its browser-friendly version of a video the first time it is opened (it is quick afterwards). */
@@ -75,7 +75,10 @@ export async function buildPlayManifest(
     return { ok: false, status: 415, error: "This device can't play this video: it is stored in a format (HEVC) that your browser doesn't support, and there is no other version of it yet." };
   }
   const versions = describeVersions(offered);
-  const version = pickVersion(versions, choice.version ?? null, choice.preferredHeight ?? null);
+  // Choosing by itself (Automatic, or the height last picked), the player leaves out a version too heavy to stream; one asked for by name,
+  // or Original, plays whatever it is.
+  const choosing = !choice.version && choice.preferredHeight != null;
+  const version = pickVersion(choosing ? streamableVersions(versions, versionMbps(offered)) : versions, choice.version ?? null, choice.preferredHeight ?? null);
   const allRows = offered.filter((r) => r.versionLabel === version);
 
   // A row can be a physical part this owner's Box folder contains but that

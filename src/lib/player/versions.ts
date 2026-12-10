@@ -101,6 +101,40 @@ export function versionBytes<T extends { boxFileId: string; sizeBytes: number | 
   return byFile.size > 0 ? total : null;
 }
 
+/**
+ * The most a version may carry, in megabits a second, for the player to choose it by itself (Automatic, or the height last picked):
+ * a storage link can't stream more than this to a phone reliably. A rip at Blu-ray rates (a "1080p" of 25+ Mbps) only starts, then
+ * sits on its first frame. The viewer can still choose such a version by name, or Original.
+ */
+export const MAX_CHOSEN_MBPS = 20;
+
+/** Each version's average bitrate in Mbps (its files' sizes over their lengths, each physical file once); null when either is unknown. */
+export function versionMbps<T extends VersionRowLike & { boxFileId: string; sizeBytes: number | null; durationSeconds: number | null }>(rows: readonly T[]): Map<string, number | null> {
+  const out = new Map<string, number | null>();
+  for (const [label, group] of groupRowsByVersion(rows)) {
+    const files = new Map<string, T>();
+    for (const r of group) files.set(r.boxFileId, r);
+    let bytes = 0;
+    let seconds = 0;
+    let known = files.size > 0;
+    for (const f of files.values()) {
+      if (f.sizeBytes == null || !f.durationSeconds) known = false;
+      else {
+        bytes += f.sizeBytes;
+        seconds += f.durationSeconds;
+      }
+    }
+    out.set(label, known && seconds > 0 ? (bytes * 8) / seconds / 1_000_000 : null);
+  }
+  return out;
+}
+
+/** The versions the player may choose by itself: those within MAX_CHOSEN_MBPS (or of unknown rate); all of them when none is. */
+export function streamableVersions(versions: readonly VersionInfo[], mbps: ReadonlyMap<string, number | null>): VersionInfo[] {
+  const light = versions.filter((v) => (mbps.get(v.label) ?? 0) <= MAX_CHOSEN_MBPS);
+  return light.length > 0 ? light : [...versions];
+}
+
 /** Only the rows of the version that would play by default: for pages that add up or list an owner's files without playing them. */
 export function defaultVersionRows<T extends VersionRowLike>(rows: readonly T[]): T[] {
   if (rows.length === 0) return [];

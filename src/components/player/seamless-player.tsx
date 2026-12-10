@@ -1004,7 +1004,9 @@ export function SeamlessPlayer({
         (err: unknown) => {
           const name = (err as { name?: string } | null)?.name ?? "?";
           logRef.current.note("play rejected", { name });
-          if (name !== "NotAllowedError") recoverRef.current(true);
+          // Only "no file this can play" is worth loading afresh (a link that stopped working). An AbortError is a play interrupted, by
+          // a pause or a new load: nothing went wrong. A NotAllowedError needs a press, which the Play button gives.
+          if (name === "NotSupportedError") recoverRef.current(true);
         }
       );
     } else {
