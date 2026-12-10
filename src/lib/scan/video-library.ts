@@ -40,6 +40,7 @@ import { readPhotoMetadata } from "@/lib/scan/photo-meta";
 import { readTagsAndArtwork } from "@/lib/scan/video-artwork";
 import { syncMusicSidecars } from "@/lib/scan/music-sidecars";
 import { organizePodcastLibrary } from "@/lib/podcasts/organize";
+import { matchPodcasts } from "@/lib/podcasts/match";
 import { syncPodcastFolderArt } from "@/lib/podcasts/folder-art";
 import { decodeSub, encodeSub, walkVideoTree } from "@/lib/scan/video-walk";
 import { CONTENTION_CODES, retryOnContention } from "@/lib/playlists/retry";
@@ -561,6 +562,7 @@ export async function probeVideoLibrary(
   // Podcast libraries: episodes into podcasts again (a loose file's tags name its podcast), then each podcast looked up in the directory.
   if (profile.groupsIntoPodcasts) {
     incomplete = !(await organizePodcastLibrary(libraryId, deadline)).complete || incomplete;
+    incomplete = (await matchPodcasts(libraryId, deadline, errors)) || incomplete;
   }
 
   // Photo libraries: when each picture was taken and how big it is, from the picture itself.

@@ -33,7 +33,7 @@ describe("the privacy policy", () => {
   });
   it("says it does not sell data or advertise, lists who else receives information, and how to get data deleted", () => {
     expect(plain).toMatch(/do not sell personal information and do not show advertising/);
-    for (const name of ["Supabase", "Vercel", "Cloudflare", "TMDB", "OpenSubtitles", "MusicBrainz"]) expect(plain, name).toContain(name);
+    for (const name of ["Supabase", "Vercel", "Cloudflare", "TMDB", "OpenSubtitles", "MusicBrainz", "Apple"]) expect(plain, name).toContain(name);
     expect(plain).toMatch(/To have your account and its data deleted/);
     expect(plain).toContain("is not endorsed or certified by TMDB");
   });
