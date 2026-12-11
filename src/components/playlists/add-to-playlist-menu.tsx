@@ -10,6 +10,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
@@ -21,20 +24,11 @@ import { playlistApi, type EditablePlaylist, type ItemTarget } from "@/component
  * where the item is already in. Ticking adds, unticking removes; "New playlist…"
  * creates one and adds the item to it.
  */
-export function AddToPlaylistMenu({
-  serverId,
-  target,
-  variant = "hero",
-}: {
-  serverId: string;
-  target: ItemTarget;
-  /** `hero` is a labelled button for detail pages; `icon` is a compact round button for list rows. */
-  variant?: "hero" | "icon";
-}) {
+/** The playlists an item can go in, loaded when a menu opens, and ticking them on and off. */
+function usePlaylistChoices(serverId: string, target: ItemTarget) {
   const [playlists, setPlaylists] = useState<EditablePlaylist[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [naming, setNaming] = useState(false);
 
   async function load() {
     setLoadError(null);
@@ -61,19 +55,79 @@ export function AddToPlaylistMenu({
     setBusyId(null);
   }
 
+  return { playlists, loadError, busyId, load, toggle };
+}
+
+/** The menu's items: each playlist ticked where the item is in, then "New playlist…". */
+function PlaylistChoices({ choices, onNew }: { choices: ReturnType<typeof usePlaylistChoices>; onNew: () => void }) {
+  const { playlists, loadError, busyId, toggle } = choices;
+  return (
+    <>
+      {playlists === null && !loadError && <DropdownMenuItem disabled>Loading…</DropdownMenuItem>}
+      {loadError && <DropdownMenuItem disabled>{loadError}</DropdownMenuItem>}
+      {playlists?.length === 0 && <DropdownMenuItem disabled>No playlists yet</DropdownMenuItem>}
+      {playlists?.map((p) => (
+        <DropdownMenuCheckboxItem key={p.id} checked={p.itemId !== null} disabled={busyId === p.id} closeOnClick={false} onCheckedChange={(checked) => void toggle(p, checked)}>
+          <span className="truncate">{p.name}</span>
+        </DropdownMenuCheckboxItem>
+      ))}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={onNew}>
+        <Plus className="size-4" /> New playlist…
+      </DropdownMenuItem>
+    </>
+  );
+}
+
+/** "New playlist…": names a playlist, creates it and adds the item to it. Kept outside any menu, which closes when it opens. */
+export function NewPlaylistDialog({ serverId, target, onOpenChange }: { serverId: string; target: ItemTarget; onOpenChange: (open: boolean) => void }) {
   async function createAndAdd(name: string): Promise<string | null> {
     const created = await playlistApi.create(serverId, name);
     if (!created.ok) return created.error;
     const added = await playlistApi.addItem(created.data.id, target);
     if (!added.ok) return added.error;
-    setPlaylists((cur) => [{ id: created.data.id, name: created.data.name, itemId: added.data.id }, ...(cur ?? [])]);
     toast.success(`Added to "${created.data.name}".`);
     return null;
   }
+  return <NameDialog open onOpenChange={onOpenChange} title="New playlist" description="It will be private to you until you share it." submitLabel="Create and add" onSubmit={createAndAdd} />;
+}
+
+/** "Add to playlist" as a submenu of another menu (a list row's More menu). `onNew` opens a NewPlaylistDialog kept outside the menu. */
+export function AddToPlaylistSubmenu({ serverId, target, onNew, className }: { serverId: string; target: ItemTarget; onNew: () => void; className?: string }) {
+  const choices = usePlaylistChoices(serverId, target);
+  return (
+    <DropdownMenuSub onOpenChange={(open) => open && void choices.load()}>
+      <DropdownMenuSubTrigger className={className}>
+        <ListPlus className="size-4" /> Add to playlist
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className="max-h-80 min-w-56 overflow-y-auto">
+        <PlaylistChoices choices={choices} onNew={onNew} />
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+/**
+ * "Add to playlist": a checklist of the playlists this profile can edit, ticked
+ * where the item is already in. Ticking adds, unticking removes; "New playlist…"
+ * creates one and adds the item to it.
+ */
+export function AddToPlaylistMenu({
+  serverId,
+  target,
+  variant = "hero",
+}: {
+  serverId: string;
+  target: ItemTarget;
+  /** `hero` is a labelled button for detail pages; `icon` is a compact round button for list rows. */
+  variant?: "hero" | "icon";
+}) {
+  const choices = usePlaylistChoices(serverId, target);
+  const [naming, setNaming] = useState(false);
 
   return (
     <>
-      <DropdownMenu onOpenChange={(open) => open && void load()}>
+      <DropdownMenu onOpenChange={(open) => open && void choices.load()}>
         <DropdownMenuTrigger
           render={
             variant === "hero" ? (
@@ -96,37 +150,11 @@ export function AddToPlaylistMenu({
           {variant === "hero" && "Add to playlist"}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="max-h-80 min-w-56 overflow-y-auto">
-          {playlists === null && !loadError && <DropdownMenuItem disabled>Loading…</DropdownMenuItem>}
-          {loadError && <DropdownMenuItem disabled>{loadError}</DropdownMenuItem>}
-          {playlists?.length === 0 && <DropdownMenuItem disabled>No playlists yet</DropdownMenuItem>}
-          {playlists?.map((p) => (
-            <DropdownMenuCheckboxItem
-              key={p.id}
-              checked={p.itemId !== null}
-              disabled={busyId === p.id}
-              closeOnClick={false}
-              onCheckedChange={(checked) => void toggle(p, checked)}
-            >
-              <span className="truncate">{p.name}</span>
-            </DropdownMenuCheckboxItem>
-          ))}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => setNaming(true)}>
-            <Plus className="size-4" /> New playlist…
-          </DropdownMenuItem>
+          <PlaylistChoices choices={choices} onNew={() => setNaming(true)} />
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {naming && (
-        <NameDialog
-          open
-          onOpenChange={setNaming}
-          title="New playlist"
-          description="It will be private to you until you share it."
-          submitLabel="Create and add"
-          onSubmit={createAndAdd}
-        />
-      )}
+      {naming && <NewPlaylistDialog serverId={serverId} target={target} onOpenChange={setNaming} />}
     </>
   );
 }

@@ -30,3 +30,11 @@ export function shuffled(ids: readonly string[], firstId?: string, random: () =>
   }
   return firstId !== undefined && ids.includes(firstId) ? [firstId, ...rest] : rest;
 }
+
+/**
+ * Songs added to a list being played: "next" right after the current song, "end" after the last. A copy; the current song keeps its place.
+ */
+export function withAdded(q: ListQueue, ids: readonly string[], where: "next" | "end"): ListQueue {
+  const at = where === "next" ? q.index + 1 : q.ids.length;
+  return { ...q, ids: [...q.ids.slice(0, at), ...ids, ...q.ids.slice(at)] };
+}

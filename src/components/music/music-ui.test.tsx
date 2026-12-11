@@ -36,6 +36,14 @@ describe("track list", () => {
     expect(html.match(/aria-label="Add to playlist"/g)).toHaveLength(2);
     expect(html.match(/aria-label="Listened to"/g)).toHaveLength(1);
   });
+  it("gives each song its own play button and a More menu (Play next, Add to queue and, on a phone, the rest)", () => {
+    const html = renderToStaticMarkup(<TrackList serverId="s1" tracks={[t("a", "Come Together", 1, null), t("b", "Something", 2, null)]} />);
+    expect(html).toContain('aria-label="Play Come Together"');
+    expect(html).toContain('aria-label="Play Something"');
+    expect(html.match(/aria-label="More for /g)).toHaveLength(2);
+    // The song's name is no longer itself a button that plays it.
+    expect(html).not.toMatch(/<button[^>]*>(?:(?!<\/button>).)*Come Together<\/span>/);
+  });
   it("adds a heading per disc only when there is more than one", () => {
     const html = renderToStaticMarkup(<TrackList serverId="s1" tracks={[t("a", "x", 1, 1), t("b", "y", 2, 1), t("c", "z", 1, 2)]} />);
     expect(html.match(/Disc \d/g)).toEqual(["Disc 1", "Disc 2"]);

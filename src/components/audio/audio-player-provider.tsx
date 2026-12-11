@@ -23,7 +23,7 @@ import {
 } from "@/lib/player/timeline";
 import type { AudiobookManifest, AudiobookSegmentUrl } from "@/lib/player/types";
 import { shouldContinueQueue, type BookQueue } from "@/components/audio/queue-handoff";
-import { nextIndex, previousStep, type ListQueue } from "@/lib/music/list-queue";
+import { nextIndex, previousStep, withAdded, type ListQueue } from "@/lib/music/list-queue";
 import { clampCrossfade, fadeGains, readStoredCrossfade, shouldHandOver, shouldPrepareNext, storeCrossfade, volumeIsAdjustable } from "@/lib/music/crossfade";
 import { localAudioFor, offlineAudioManifest, openLocalFiles, type LocalFiles } from "@/lib/offline/local-playback";
 import { queueProgress } from "@/lib/offline/sync";
@@ -115,6 +115,12 @@ export interface AudioPlayerActions {
   setSleep(request: SleepRequest): void;
   /** Plays these titles one after another, starting at `startIndex`; with `resume`, each from where the listener left off (podcast episodes). */
   playList(titleIds: string[], startIndex?: number, opts?: { resume?: boolean }): Promise<{ ok: boolean; error?: string }>;
+  /**
+   * Adds songs to what's playing: "next" right after the current song, "end" after the last. With nothing in a list, the song playing
+   * starts one (a playlist being played on from the server stops carrying on by itself); with nothing playing, they start playing.
+   * `started` says which happened.
+   */
+  enqueue(titleIds: string[], where: "next" | "end"): Promise<{ ok: boolean; error?: string; started?: boolean }>;
   /** Next / previous song in the list being played (previous restarts a song heard for a few seconds). */
   next(): void;
   previous(): void;
@@ -747,6 +753,23 @@ export function createPlayer(
       e.list = { ids: [...titleIds], index, ...(opts.resume ? { resume: true } : {}) };
       patch({ listPosition: { index, length: titleIds.length } });
       return actions.load(titleIds[index], { autoplay: true, startAt: opts.resume ? undefined : 0 });
+    },
+    async enqueue(titleIds, where) {
+      if (titleIds.length === 0) return { ok: false, error: "Nothing to add." };
+      const current = e.book?.titleId;
+      if (!current) {
+        const res = await actions.playList(titleIds, 0);
+        return { ...res, started: res.ok };
+      }
+      const base: ListQueue = e.list ?? { ids: [current], index: 0 };
+      if (!e.list) e.queue = null; // a song list and a playlist queue never run together
+      const q = withAdded(base, titleIds, where);
+      e.list = q;
+      // The song got ready to follow may no longer be the next one.
+      if (e.next && e.next.titleId !== q.ids[q.index + 1]) discardNext();
+      if (e.preparing && e.preparing !== q.ids[q.index + 1]) e.preparing = null;
+      patch({ listPosition: { index: q.index, length: q.ids.length } });
+      return { ok: true, started: false };
     },
     next() {
       const q = e.list;

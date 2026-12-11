@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextIndex, previousStep, shuffled } from "./list-queue";
+import { nextIndex, previousStep, shuffled, withAdded } from "./list-queue";
 
 describe("list queue", () => {
   it("moves to the next song until the last", () => {
@@ -28,3 +28,14 @@ describe("list queue", () => {
     expect(shuffled(["a", "b", "c", "d"], undefined, () => 0)).not.toEqual(["a", "b", "c", "d"]);
   });
 });
+
+describe("adding to a list", () => {
+  it("adds after the current song or at the end, keeping the current song where it is, without changing the original", () => {
+    const q = { ids: ["a", "b", "c"], index: 1 };
+    expect(withAdded(q, ["x", "y"], "next")).toEqual({ ids: ["a", "b", "x", "y", "c"], index: 1 });
+    expect(withAdded(q, ["x"], "end")).toEqual({ ids: ["a", "b", "c", "x"], index: 1 });
+    expect(withAdded({ ...q, resume: true }, ["x"], "end").resume).toBe(true);
+    expect(q.ids).toEqual(["a", "b", "c"]);
+  });
+});
+

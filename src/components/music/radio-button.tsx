@@ -11,8 +11,8 @@ export function radioUrl(seed: { artistId: string } | { songId: string }): strin
   return "artistId" in seed ? `/api/music/radio?artist=${encodeURIComponent(seed.artistId)}` : `/api/music/radio?song=${encodeURIComponent(seed.songId)}`;
 }
 
-/** Starts a radio: songs from this library that sound like the artist (or song), played one after another. */
-export function RadioButton({ seed, variant = "button" }: { seed: { artistId: string } | { songId: string }; variant?: "button" | "icon" }) {
+/** Starting a radio from an artist or song: `start` asks for it and plays it, `busy` while it is asked for. */
+export function useRadio(seed: { artistId: string } | { songId: string }) {
   const p = useAudioPlayer();
   const [busy, setBusy] = useState(false);
 
@@ -32,17 +32,23 @@ export function RadioButton({ seed, variant = "button" }: { seed: { artistId: st
       setBusy(false);
     }
   }
+  return { start, busy, ready: !!p };
+}
+
+/** Starts a radio: songs from this library that sound like the artist (or song), played one after another. */
+export function RadioButton({ seed, variant = "button" }: { seed: { artistId: string } | { songId: string }; variant?: "button" | "icon" }) {
+  const { start, busy, ready } = useRadio(seed);
 
   const icon = busy ? <Loader2 className="size-4 animate-spin" /> : <Radio className={variant === "icon" ? "size-[18px]" : "size-4"} />;
   if (variant === "icon") {
     return (
-      <button type="button" aria-label="Start radio from this song" title="Start radio from this song" disabled={!p || busy} onClick={() => void start()} className="flex size-9 items-center justify-center rounded-full text-muted-foreground transition hover:bg-white/10 hover:text-foreground disabled:opacity-40">
+      <button type="button" aria-label="Start radio from this song" title="Start radio from this song" disabled={!ready || busy} onClick={() => void start()} className="flex size-9 items-center justify-center rounded-full text-muted-foreground transition hover:bg-white/10 hover:text-foreground disabled:opacity-40">
         {icon}
       </button>
     );
   }
   return (
-    <Button variant="secondary" disabled={!p || busy} onClick={() => void start()} title="Songs from this library that sound like this artist" className="h-12 gap-2 rounded-xl px-5">
+    <Button variant="secondary" disabled={!ready || busy} onClick={() => void start()} title="Songs from this library that sound like this artist" className="h-12 gap-2 rounded-xl px-5">
       {icon} Radio
     </Button>
   );

@@ -35,6 +35,17 @@ function summary(records: DownloadRecord[]): { label: string; busy: boolean } {
   return { label: "Download", busy: false };
 }
 
+/** Whether this browser can keep downloads (false while the page is built on the server). */
+export function useDownloadsSupported(): boolean {
+  return useSyncExternalStore(() => () => undefined, offlineStorageSupported, () => false);
+}
+
+/** The download dialog on its own, for a menu item that opens it (the menu closes; this stays). */
+export function DownloadDialogFor({ serverId, ownerKind, ownerId, onClose }: { serverId: string; ownerKind: "title" | "episode"; ownerId: string; onClose: () => void }) {
+  const all = useDownloads();
+  return <DownloadDialog serverId={serverId} ownerKind={ownerKind} ownerId={ownerId} records={all.filter((r) => r.ownerKind === ownerKind && r.ownerId === ownerId)} onClose={onClose} />;
+}
+
 /** Download for offline use: opens a list of the versions (resolution and size), each with its own download, progress and remove. */
 export function DownloadButton({ serverId, ownerKind, ownerId, variant = "hero" }: Props) {
   const all = useDownloads();
@@ -42,7 +53,7 @@ export function DownloadButton({ serverId, ownerKind, ownerId, variant = "hero" 
   const mine = all.filter((r) => r.ownerKind === ownerKind && r.ownerId === ownerId);
   const { label, busy } = summary(mine);
   // False while the page is built on the server, then whether this browser can keep downloads.
-  const supported = useSyncExternalStore(() => () => undefined, offlineStorageSupported, () => false);
+  const supported = useDownloadsSupported();
   if (!supported) return null; // this browser can't keep downloads
 
   return (

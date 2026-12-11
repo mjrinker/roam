@@ -142,3 +142,45 @@ describe("playing a list of songs", () => {
     expect(state.book).toBeNull();
   });
 });
+
+describe("adding songs to what's playing", () => {
+  it("puts Play next right after the current song and Add to queue at the end, without interrupting it", async () => {
+    const p = newPlayer();
+    await p.actions.playList(["a", "b", "c"], 0);
+    expect(await p.actions.enqueue(["x"], "next")).toEqual({ ok: true, started: false });
+    expect(await p.actions.enqueue(["y", "z"], "end")).toEqual({ ok: true, started: false });
+    expect(p.internals.e.list?.ids).toEqual(["a", "x", "b", "c", "y", "z"]);
+    expect(state.book?.titleId).toBe("a");
+    expect(state.listPosition).toEqual({ index: 0, length: 6 });
+    p.actions.next();
+    await settle();
+    expect(state.book?.titleId).toBe("x");
+  });
+
+  it("starts a list from a song playing on its own (dropping a playlist carrying on from the server), and plays when nothing is", async () => {
+    const p = newPlayer();
+    expect(await p.actions.enqueue(["a"], "end")).toEqual({ ok: true, started: true });
+    expect(state.book?.titleId).toBe("a");
+    await p.actions.load("solo", { autoplay: true, queue: { playlistId: "pl", itemId: "it" } });
+    await p.actions.enqueue(["b"], "next");
+    expect(p.internals.e.list).toMatchObject({ ids: ["solo", "b"], index: 0 });
+    expect(p.internals.e.queue).toBeNull();
+    expect(state.listPosition).toEqual({ index: 0, length: 2 });
+  });
+
+  it("lets go of a song got ready to follow when another now comes first", async () => {
+    const p = newPlayer();
+    await p.actions.playList(["a", "b"], 0);
+    p.internals.e.next = { titleId: "b" } as never;
+    await p.actions.enqueue(["x"], "end");
+    expect(p.internals.e.next).not.toBeNull(); // b still follows
+    await p.actions.enqueue(["y"], "next");
+    expect(p.internals.e.next).toBeNull();
+  });
+
+  it("refuses nothing to add", async () => {
+    const p = newPlayer();
+    expect((await p.actions.enqueue([], "end")).ok).toBe(false);
+  });
+});
+

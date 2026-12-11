@@ -1,15 +1,17 @@
 "use client";
 
-import { Check, Loader2, Pause, Play, Shuffle } from "lucide-react";
+import { useState } from "react";
+import { Check, CloudDownload, ListEnd, ListStart, Loader2, MoreHorizontal, Pause, Play, Radio, Shuffle } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatClock } from "@/lib/player/timeline";
 import { shuffled } from "@/lib/music/list-queue";
 import { Button } from "@/components/ui/button";
-import { useAudioPlayer } from "@/components/audio/audio-player-provider";
-import { AddToPlaylistMenu } from "@/components/playlists/add-to-playlist-menu";
-import { DownloadButton } from "@/components/offline/download-button";
-import { RadioButton } from "@/components/music/radio-button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { useAudioActions, useAudioPlayer } from "@/components/audio/audio-player-provider";
+import { AddToPlaylistMenu, AddToPlaylistSubmenu, NewPlaylistDialog } from "@/components/playlists/add-to-playlist-menu";
+import { DownloadButton, DownloadDialogFor, useDownloadsSupported } from "@/components/offline/download-button";
+import { RadioButton, useRadio } from "@/components/music/radio-button";
 
 export interface TrackListItem {
   id: string;
@@ -55,7 +57,7 @@ export function AlbumPlayButtons({ ids, radioArtistId, children }: { ids: string
   );
 }
 
-/** The songs of an album, in order; clicking one plays from there and carries on through the rest. */
+/** The songs of an album, in order. Each row's play button plays from that song and carries on through the rest. */
 export function TrackList({ tracks, serverId }: { tracks: TrackListItem[]; serverId: string }) {
   const p = useAudioPlayer();
   const ids = tracks.map((t) => t.id);
@@ -63,7 +65,7 @@ export function TrackList({ tracks, serverId }: { tracks: TrackListItem[]; serve
 
   async function playFrom(index: number) {
     if (!p) return;
-    if (p.book?.titleId === ids[index] && p.listPosition) return p.toggle();
+    if (p.book?.titleId === ids[index]) return p.toggle();
     const result = await p.playList(ids, index);
     if (!result.ok) toast.error(result.error ?? "Couldn't play this song.");
   }
@@ -78,44 +80,95 @@ export function TrackList({ tracks, serverId }: { tracks: TrackListItem[]; serve
         return (
           <li key={t.id}>
             {heading && <p className="px-3 pt-4 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">{heading}</p>}
-            <div className="relative">
-            <button
-              type="button"
-              onClick={() => playFrom(i)}
-              disabled={!p}
-              className={cn(
-                "group flex w-full items-center gap-4 rounded-lg py-2.5 pr-36 pl-3 text-left outline-none transition-colors hover:bg-white/[0.06] focus-visible:ring-2 focus-visible:ring-primary",
-                isCurrent && "bg-white/[0.06]"
-              )}
-            >
-              <span className="flex w-6 shrink-0 justify-center text-sm text-muted-foreground tabular-nums">
-                {loading ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : playing ? (
-                  <Pause className="size-4 text-primary" fill="currentColor" />
-                ) : (
-                  <>
-                    <span className="group-hover:hidden group-focus-visible:hidden">{t.trackNumber ?? "–"}</span>
-                    <Play className="hidden size-4 group-hover:block group-focus-visible:block" fill="currentColor" />
-                  </>
+            <div className={cn("flex items-center gap-2 rounded-lg py-1.5 pr-1 pl-1.5 transition-colors hover:bg-white/[0.06] sm:gap-3", isCurrent && "bg-white/[0.06]")}>
+              <button
+                type="button"
+                onClick={() => void playFrom(i)}
+                disabled={!p}
+                aria-label={`${playing ? "Pause" : "Play"} ${t.name}`}
+                title={playing ? "Pause" : "Play"}
+                className={cn(
+                  "flex size-10 shrink-0 items-center justify-center rounded-full transition outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40",
+                  isCurrent ? "text-primary" : "text-foreground/80 hover:text-foreground"
                 )}
-              </span>
+              >
+                {loading ? <Loader2 className="size-4 animate-spin" /> : playing ? <Pause className="size-4" fill="currentColor" /> : <Play className="size-4" fill="currentColor" />}
+              </button>
+              <span className="hidden w-6 shrink-0 text-right text-sm text-muted-foreground tabular-nums sm:block">{t.trackNumber ?? "–"}</span>
               <span className="min-w-0 flex-1">
                 <span className={cn("block truncate text-sm font-medium", isCurrent && "text-primary")}>{t.name}</span>
                 {t.artist && <span className="block truncate text-xs text-muted-foreground">{t.artist}</span>}
               </span>
               {t.done && <Check className="size-4 shrink-0 text-primary" role="img" aria-label="Listened to" />}
               <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{t.durationSeconds != null ? formatClock(t.durationSeconds) : ""}</span>
-            </button>
-            <div className="absolute top-1/2 right-2 flex -translate-y-1/2 items-center gap-1">
-              <RadioButton seed={{ songId: t.id }} variant="icon" />
-              <DownloadButton serverId={serverId} ownerKind="title" ownerId={t.id} variant="icon" />
-              <AddToPlaylistMenu serverId={serverId} target={{ titleId: t.id }} variant="icon" />
-            </div>
+              {/* Wide screens show these as buttons; a phone held upright finds them in the More menu. */}
+              <div className="hidden items-center gap-1 sm:flex">
+                <RadioButton seed={{ songId: t.id }} variant="icon" />
+                <DownloadButton serverId={serverId} ownerKind="title" ownerId={t.id} variant="icon" />
+                <AddToPlaylistMenu serverId={serverId} target={{ titleId: t.id }} variant="icon" />
+              </div>
+              <SongMoreMenu serverId={serverId} songId={t.id} name={t.name} />
             </div>
           </li>
         );
       })}
     </ol>
+  );
+}
+
+/**
+ * A song's More menu: Play next and Add to queue, and (on narrow screens, where the row has no room for their buttons) radio, download and
+ * add to playlist. The dialogs it opens live outside the menu, which closes as they open.
+ */
+export function SongMoreMenu({ serverId, songId, name }: { serverId: string; songId: string; name: string }) {
+  const p = useAudioActions();
+  const radio = useRadio({ songId });
+  const canDownload = useDownloadsSupported();
+  const [dialog, setDialog] = useState<"download" | "playlist" | null>(null);
+
+  async function enqueue(where: "next" | "end") {
+    if (!p) return;
+    const res = await p.enqueue([songId], where);
+    if (!res.ok) return void toast.error(res.error ?? "Couldn't add it.");
+    toast.success(res.started ? `Playing “${name}”.` : where === "next" ? `“${name}” plays next.` : `Added “${name}” to the queue.`);
+  }
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <button
+              type="button"
+              aria-label={`More for ${name}`}
+              title="More"
+              className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition hover:bg-white/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:outline-none"
+            />
+          }
+        >
+          <MoreHorizontal className="size-[18px]" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-52">
+          <DropdownMenuItem disabled={!p} onClick={() => void enqueue("next")}>
+            <ListStart className="size-4" /> Play next
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={!p} onClick={() => void enqueue("end")}>
+            <ListEnd className="size-4" /> Add to queue
+          </DropdownMenuItem>
+          <DropdownMenuSeparator className="sm:hidden" />
+          <DropdownMenuItem className="sm:hidden" disabled={!radio.ready || radio.busy} onClick={() => void radio.start()}>
+            <Radio className="size-4" /> Start radio
+          </DropdownMenuItem>
+          {canDownload && (
+            <DropdownMenuItem className="sm:hidden" onClick={() => setDialog("download")}>
+              <CloudDownload className="size-4" /> Download…
+            </DropdownMenuItem>
+          )}
+          <AddToPlaylistSubmenu serverId={serverId} target={{ titleId: songId }} onNew={() => setDialog("playlist")} className="sm:hidden" />
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {dialog === "download" && <DownloadDialogFor serverId={serverId} ownerKind="title" ownerId={songId} onClose={() => setDialog(null)} />}
+      {dialog === "playlist" && <NewPlaylistDialog serverId={serverId} target={{ titleId: songId }} onOpenChange={(open) => !open && setDialog(null)} />}
+    </>
   );
 }
