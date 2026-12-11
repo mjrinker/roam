@@ -28,7 +28,7 @@ In the Ubuntu terminal:
 cd ~/code/roam
 git pull --ff-only          # not needed if you haven't changed anything elsewhere
 for s in package-tv package-roku package-kodi; do
-  npx tsx scripts/$s.ts --url https://roam-three-gray.vercel.app
+  npx tsx scripts/$s.ts --url https://roam-mjrinker.vercel.app
 done
 ```
 
@@ -47,7 +47,7 @@ The Android app is built differently (below), and the Xbox app is built on GitHu
 
 ### A tip about signing in
 
-Every app signs in the same way: it shows **five characters**. On a phone or computer where you're already signed in to Roam, open `https://roam-three-gray.vercel.app/link`, type them, and approve. The app signs in by itself within a few seconds. Nobody types a password on a TV.
+Every app signs in the same way: it shows **five characters**. On a phone or computer where you're already signed in to Roam, open `https://roam-mjrinker.vercel.app/link`, type them, and approve. The app signs in by itself within a few seconds. Nobody types a password on a TV.
 
 ---
 
@@ -257,7 +257,7 @@ Full requirements are in `docs/store-submission.md`. In short:
 1. Register at the **Samsung TV Seller Office** (seller.samsungapps.com/tv) as an individual seller.
 2. Choose your final **app name** (it must be unique in the Seller Office; "Roam" is probably taken).
 3. **Add application** → upload the signed `.wgt` → run the **pre-test** it offers and fix what it reports.
-4. Fill in the listing text and images (suggested text in `docs/store-submission.md`; screenshots at 1920×1080 from the TV or Tizen emulator), the privacy policy address (`https://roam-three-gray.vercel.app/privacy`), the **reviewer account** (email and password; tell them to approve the TV's code at the `/link` page), and the **App UI Description** (built from Samsung's template; the section "What the app does" in the store doc gives the content).
+4. Fill in the listing text and images (suggested text in `docs/store-submission.md`; screenshots at 1920×1080 from the TV or Tizen emulator), the privacy policy address (`https://roam-mjrinker.vercel.app/privacy`), the **reviewer account** (email and password; tell them to approve the TV's code at the `/link` page), and the **App UI Description** (built from Samsung's template; the section "What the app does" in the store doc gives the content).
 5. Choose the TV model groups (Tizen 4.0 and 5.5 cover 2018–2020; add newer ones) and submit. Results arrive by email; a rejection lists what to fix. Fixes are resubmitted as a **new version** (same package ID `RoamTv0001`, a higher version number: rebuild with `--version 1.0.1`).
 
 **Send me:** anything the pre-test or reviewers reject, word for word.
@@ -312,7 +312,7 @@ It opens "Opening Roam…" then the code screen. Debug output: `ares-inspect --d
 You can't build this on Linux; GitHub does it for you:
 
 1. Go to github.com/mjrinker/roam → **Actions** → **Xbox app** (left column) → **Run workflow**.
-2. In the box, type `https://roam-three-gray.vercel.app` (or leave it empty for the default) → **Run workflow**.
+2. In the box, type `https://roam-mjrinker.vercel.app` → **Run workflow**.
 3. After about 3 minutes click the finished run → scroll to **Artifacts** → download **roam-xbox**. Unzip it. Inside `xbox/AppPackages/Roam.Xbox_1.0.0.0_x64_Test/` there's an `.appx`, a `Dependencies` folder, `Add-AppDevPackage.ps1`, and `Roam.Xbox.cer` is at the top.
 
 ### 6.2 Try it on your Windows PC first (free)
@@ -350,7 +350,7 @@ Not written yet: Apple's tools run only on a Mac. When you have one (or rent a c
 ### 8.1 Does the Dog Die
 
 1. Vercel → your project → **Settings → Environment Variables** → add **`DDD_API_KEY`** with the key from your `.env.local` file (`grep ^DDD_API_KEY ~/code/roam/.env.local` in Ubuntu) → tick **Production** → save → redeploy (push anything, or Deployments → ⋯ → Redeploy).
-2. Open `https://roam-three-gray.vercel.app/platform`, find your server, set Does the Dog Die access to **Full**.
+2. Open `https://roam-mjrinker.vercel.app/platform`, find your server, set Does the Dog Die access to **Full**.
 3. Send the email to licensing@doesthedogdie.com that I drafted earlier (asking about auto-skipping with community timestamps, multi-household use on the free tier, and Scene Alerts). If you can't find it, ask me and I'll write it again.
 
 ### 8.2 Subtitle mutes (about 1,000 files left)

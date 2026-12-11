@@ -78,7 +78,7 @@ Video bytes never pass through Vercel, except Google Drive's when no Cloudflare 
 
 You can try Roam as a guest, with no email or password: open the demo link, press **Continue as a guest**, and you're browsing a demo server.
 
-**Demo link:** <https://roam-three-gray.vercel.app/join/9XZLaau-Tl9bxfQLQ7Ggy2qdRESKx_UQ>
+**Demo link:** <https://roam-mjrinker.vercel.app/join/9XZLaau-Tl9bxfQLQ7Ggy2qdRESKx_UQ>
 
 What to know before you click:
 
@@ -444,7 +444,7 @@ npx tsx --env-file=.env.local scripts/grant-platform-admin.ts you@example.com
 Roam is **source-available**, under the [PolyForm Strict License 1.0.0](LICENSE). In plain words:
 
 - **You may** read the code, and run it yourself for personal, noncommercial use (study, a hobby project, trying it out). Charities, schools and public bodies may use it for their work too.
-- **You may not** change it, copy it to somewhere else, fork it and share or host it as your own, or use it to make money. To use Roam as a service, use [the deployment](https://roam-three-gray.vercel.app) (or the public demo).
+- **You may not** change it, copy it to somewhere else, fork it and share or host it as your own, or use it to make money. To use Roam as a service, use [the deployment](https://roam-mjrinker.vercel.app) (or the public demo).
 - **Found a bug, or want something changed?** Please [open a GitHub issue](https://github.com/mjrinker/roam/issues). Pull requests aren't accepted.
 
 The demo's sample media and the data from outside services keep their own licenses (see below).

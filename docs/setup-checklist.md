@@ -21,7 +21,7 @@ Fees are what I found or remember, not guaranteed: check each store's own page b
 
 Guide: `docs/store-submission.md` (accounts, certificate, paperwork, listing text, what the app does for the UI description).
 
-1. `npx tsx scripts/package-tv.ts --url https://roam-three-gray.vercel.app --version 1.0.0`
+1. `npx tsx scripts/package-tv.ts --url https://roam-mjrinker.vercel.app --version 1.0.0`
 2. **Samsung**: Seller Office account, Tizen Studio, a Samsung certificate profile; `tizen package -t wgt -s <profile> -- dist/tv/tizen`; upload, run the pre-test, fill in the UI description, choose model groups.
 3. **LG**: Seller Lounge account, the webOS CLI, the **current** self-checklist from LG's site; `cd dist/tv && ares-package webos`; upload with the checklist and the UX scenario.
 4. Before either, try the app on your own TVs in developer mode (`tv/README.md`).
@@ -29,13 +29,13 @@ Guide: `docs/store-submission.md` (accounts, certificate, paperwork, listing tex
 ## 3. Roku (free)
 
 1. Developer mode on the Roku (Home ×3, Up ×2, Right, Left, Right, Left, Right) and set a password.
-2. `npx tsx scripts/package-roku.ts --url https://roam-three-gray.vercel.app`
+2. `npx tsx scripts/package-roku.ts --url https://roam-mjrinker.vercel.app`
 3. Open `http://<roku address>` in a browser, upload `dist/roku/roam-roku.zip`. Watch its log with `telnet <roku address> 8085`.
 4. Tell me what it prints. Details and the likeliest trouble spots: `roku/README.md`.
 
 ## 4. Kodi (free)
 
-1. `npx tsx scripts/package-kodi.ts --url https://roam-three-gray.vercel.app`
+1. `npx tsx scripts/package-kodi.ts --url https://roam-mjrinker.vercel.app`
 2. In Kodi: allow unknown sources, then Add-ons, Install from zip file, `dist/kodi/plugin.video.roam-1.0.0.zip`.
 3. Open Add-ons, Video add-ons, Roam and sign in with the code. Details: `kodi/README.md`.
 
@@ -50,7 +50,7 @@ Free to try, $25 once to publish on Google Play, free to publish on Amazon's App
 
 ## 6. Xbox (about $19, from a community source)
 
-1. GitHub, Actions, **Xbox app**, Run workflow, type `https://roam-three-gray.vercel.app` (or leave empty), download the **roam-xbox** artifact.
+1. GitHub, Actions, **Xbox app**, Run workflow, type `https://roam-mjrinker.vercel.app`, download the **roam-xbox** artifact.
 2. A Microsoft Partner Center developer account, then turn on developer mode on the console; add the package in Device Portal. Details and what to look at first: `xbox/README.md`.
 3. For the Microsoft Store: reserve the name in Partner Center and swap its package identity into `xbox/Roam.Xbox/Package.appxmanifest`.
 
