@@ -4,7 +4,7 @@ The TV app is a small package that opens `https://<your Roam>/tv`, so every depl
 
 ## Decide first
 
-1. **The address baked into the app.** The package opens one fixed address, and changing it later means a new store release for every TV app version. `roam-three-gray.vercel.app` is a Vercel-assigned name; use a domain you own and keep for good (set `NEXT_PUBLIC_APP_URL` to it too, since sign-in sessions belong to one hostname).
+1. **The address baked into the app.** The package opens one fixed address, and changing it later means a new store release for every TV app version. `roam-mjrinker.vercel.app` is a Vercel-assigned name; use a domain you own and keep for good (set `NEXT_PUBLIC_APP_URL` to it too, since sign-in sessions belong to one hostname).
 2. **The app's name.** Samsung requires app names to be unique within its Seller Office, and "Roam" is a common word. Pick something distinctive ("Roam Media", "Roam for TV") and check it is free before you build everything around it.
 3. **A review account.** Reviewers must be able to get past the sign-in screen. Make an account on your demo server (not your own), with a few free-to-show titles, and put its email and password in the review notes. A TV signs in by showing a code that someone approves at `/link`, so tell reviewers: "On any phone or computer, sign in at <site>/link with this account and type the code the TV shows."
 4. **A support email and the policy pages.** Both stores ask for them: privacy policy `https://<your site>/privacy` (exists), terms `https://<your site>/terms` (check it exists).
