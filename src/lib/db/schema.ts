@@ -603,6 +603,9 @@ export const podcasts = pgTable(
     // Feeds only: when its episodes were last read, and what went wrong the last time (null when it worked).
     fetchedAt: timestamp("fetched_at", { withTimezone: true }),
     fetchError: text("fetch_error"),
+    // A folder podcast whose feed an admin added: the feed's episodes the folder has no file for are listed with it, played from the
+    // publisher (as a feed podcast's are). Unset, the feed only dates and describes the folder's files.
+    followsFeed: boolean("follows_feed").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("podcasts_library_source_idx").on(t.libraryId, t.source, t.sourceKey), index("podcasts_library_sort_idx").on(t.libraryId, t.sortKey)]

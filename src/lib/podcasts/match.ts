@@ -5,11 +5,13 @@
  */
 import { and, eq, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db/client";
-import { mediaFiles, podcasts, titles } from "@/lib/db/schema";
-import { appleEpisodes, pickMatch, searchApplePodcasts, withAppleEpisodes, type AppleResult } from "./apple";
-import { matchFeedItems } from "./episode-match";
+import { podcasts, titles } from "@/lib/db/schema";
+import { appleEpisodes, pickMatch, searchApplePodcasts, type AppleResult } from "./apple";
 import { parseFeed, type FeedEpisode, type ParsedFeed } from "./feed";
 import { fetchPublicText } from "./safe-fetch";
+import { applyFeedToFolderPodcast } from "./merge";
+import { FEED_POLL_MS } from "./feed-episodes";
+import { absorbFeedPodcast } from "./feeds";
 
 const MAX_TRIES = 3;
 const RETRY_AFTER_MS = 6 * 3600_000;
@@ -76,11 +78,13 @@ export async function matchPodcasts(libraryId: string, deadline: number, errors:
         ...(p.artworkSource !== "folder" && found.artworkUrl ? { artworkUrl: found.artworkUrl, artworkSource: "online" as const } : {}),
       })
       .where(eq(podcasts.id, p.id));
+    // A show the library already follows by its feed: one podcast, the files and the feed's episodes together.
+    await absorbFeedPodcast(p.id);
   }
 
   // 2. Feeds: matched folder podcasts whose feed hasn't been read lately, or that have episodes not yet looked for in it.
   const feeds = await db
-    .select({ id: podcasts.id, name: podcasts.name, feedUrl: podcasts.feedUrl, appleId: podcasts.appleId, artworkSource: podcasts.artworkSource })
+    .select({ id: podcasts.id, name: podcasts.name, feedUrl: podcasts.feedUrl, appleId: podcasts.appleId, artworkSource: podcasts.artworkSource, followsFeed: podcasts.followsFeed })
     .from(podcasts)
     .where(
       and(
@@ -90,6 +94,8 @@ export async function matchPodcasts(libraryId: string, deadline: number, errors:
         or(
           isNull(podcasts.fetchedAt),
           lt(podcasts.fetchedAt, new Date(now.getTime() - FEED_REFRESH_MS)),
+          // One whose feed an admin added lists the feed's new episodes, so it's read as often as a followed feed.
+          and(eq(podcasts.followsFeed, true), lt(podcasts.fetchedAt, new Date(now.getTime() - FEED_POLL_MS))),
           and(
             lt(podcasts.fetchedAt, new Date(now.getTime() - NEW_EPISODES_REFRESH_MS)),
             sql`EXISTS (SELECT 1 FROM ${titles} WHERE ${titles.podcastId} = ${podcasts.id} AND ${titles.metadataStatus} = 'pending')`
@@ -127,44 +133,7 @@ export async function matchPodcasts(libraryId: string, deadline: number, errors:
         errors.push(`podcast episodes ${p.name}: ${(err as Error).message}`);
       }
     }
-    await applyFeedToEpisodes(p.id, { ...feed, episodes: withAppleEpisodes(feed.episodes, apple) });
+    await applyFeedToFolderPodcast({ id: p.id, libraryId, followsFeed: p.followsFeed }, feed, apple);
   }
   return pending.length > PER_PASS || feeds.length > PER_PASS;
-}
-
-/**
- * Dates (and, where the file had none, describes) a podcast's episodes from its feed. An episode found by its file's name keeps that name;
- * one found by its tags' title or its audio file is called by the feed's title (until the file is renamed). One the feed doesn't have is
- * marked not found, for the admin page to list, unless it was found before (a feed drops old episodes).
- */
-export async function applyFeedToEpisodes(podcastId: string, feed: ParsedFeed): Promise<number> {
-  const episodes = await db
-    .select({ id: titles.id, name: titles.name, tagTitle: titles.tagTitle, fileName: mediaFiles.filename })
-    .from(titles)
-    .leftJoin(mediaFiles, and(eq(mediaFiles.ownerKind, "title"), eq(mediaFiles.ownerId, titles.id), eq(mediaFiles.partIndex, 0)))
-    .where(and(eq(titles.podcastId, podcastId), eq(titles.kind, "audiobook")));
-  // An episode already called by the feed's title is found by that title again, as if it were its own name.
-  const matched = matchFeedItems(episodes, feed.episodes);
-  for (const e of episodes) {
-    const m = matched.get(e.id);
-    if (!m) {
-      await db
-        .update(titles)
-        .set({ metadataStatus: "not_found" })
-        .where(and(eq(titles.id, e.id), eq(titles.podcastId, podcastId), ne(titles.metadataStatus, "matched")));
-      continue;
-    }
-    const { item, via } = m;
-    const renamed = via !== "name" ? { name: item.title.slice(0, 300), nameSource: "online" as const } : {};
-    await db
-      .update(titles)
-      .set({
-        ...renamed,
-        metadataStatus: "matched",
-        ...(item.publishedAt ? { releasedAt: item.publishedAt, releasedAtSource: "feed" as const } : {}),
-        overview: sql`COALESCE(${titles.overview}, ${item.description})`,
-      })
-      .where(and(eq(titles.id, e.id), eq(titles.podcastId, podcastId)));
-  }
-  return matched.size;
 }

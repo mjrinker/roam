@@ -10,11 +10,12 @@ vi.mock("@/lib/db/client", async () => {
 });
 vi.mock("@/lib/storage/server-storage", () => ({ createStorageForServer: () => ({ getStreamingUrl: async () => { throw new Error("a feed episode must never ask the storage"); } }) }));
 
-import { libraries, mediaFiles, podcasts, titles } from "@/lib/db/schema";
+import { libraries, mediaFiles, podcasts, titles, viewerPodcastPrefs, watchState } from "@/lib/db/schema";
 import { makeAccount, makeLibrary, makeServer, type TestDb } from "@/lib/playlists/test-db";
 import { buildAudiobookManifest } from "@/lib/player/audiobook-manifest";
 import type { FeedEpisode, ParsedFeed } from "./feed";
-import { addFeed, FEED_POLL_MS, FeedError, lengthOf, refreshFeeds, removeFeed } from "./feeds";
+import { absorbFeedPodcast, addFeed, FEED_POLL_MS, FeedError, lengthOf, refreshFeeds, removeFeed } from "./feeds";
+import { applyFeedToFolderPodcast } from "./merge";
 import { organizePodcastLibrary } from "./organize";
 
 let db: TestDb;
@@ -97,3 +98,75 @@ describe("following a podcast by its feed", () => {
     expect([lengthOf({ durationSeconds: 60, sizeBytes: 1 }), lengthOf({ durationSeconds: null, sizeBytes: 1_600_000 }), lengthOf({ durationSeconds: null, sizeBytes: null })]).toEqual([60, 100, null]);
   });
 });
+
+describe("a feed for a show the library has as a folder", () => {
+  async function folderShow(libraryId: string, over: Partial<typeof podcasts.$inferInsert> = {}) {
+    const [p] = await db.insert(podcasts).values({ libraryId, source: "folder", sourceKey: "Hardcore History", name: "Hardcore History", sortKey: "hardcore history", ...over }).returning();
+    return p;
+  }
+  async function fileEpisode(libraryId: string, podcastId: string, fileName: string) {
+    const [t] = await db.insert(titles).values({ libraryId, kind: "audiobook", name: fileName.replace(/\.mp3$/, ""), boxFolderId: `file:f${++n}`, podcastId, folderPath: "Hardcore History", nameSource: "filename" }).returning();
+    await db.insert(mediaFiles).values({ ownerKind: "title", ownerId: t.id, partIndex: 0, boxFileId: `f${n}`, filename: fileName });
+    return t.id;
+  }
+
+  it("joins the folder's podcast: the files stay, the feed fills in what they don't have, and nothing is listed twice", async () => {
+    const { lib } = await library();
+    const show = await folderShow(lib.id);
+    await fileEpisode(lib.id, show.id, "43 - Wrath of the Khans I.mp3");
+    await fileEpisode(lib.id, show.id, "70 - Recent One.mp3");
+    const feed = feedOf([item("r", "70 - Recent One"), item("n", "71 - New One")], "Dan Carlin's Hardcore History");
+    const added = await addFeed(lib.id, "https://feeds.example/hh.xml", reader(feed, "https://feeds.example/hh.xml"));
+    expect(added).toEqual({ podcastId: show.id, episodes: 3, joined: "Hardcore History" });
+    expect(await db.select({ id: podcasts.id }).from(podcasts).where(eq(podcasts.libraryId, lib.id))).toHaveLength(1);
+    const eps = await episodesOf(show.id);
+    expect(eps.map((e) => [e.name, e.boxFolderId.split(":")[0]])).toEqual([["43 - Wrath of the Khans I", "file"], ["70 - Recent One", "file"], ["71 - New One", "feed"]]);
+    const [p] = await db.select().from(podcasts).where(eq(podcasts.id, show.id));
+    expect([p.followsFeed, p.feedUrl, p.source]).toEqual([true, "https://feeds.example/hh.xml", "folder"]);
+  });
+
+  it("drops a feed episode for its file when the file arrives, moving each place in it over", async () => {
+    const { lib, owner } = await library();
+    const show = await folderShow(lib.id, { followsFeed: true });
+    const feed = feedOf([item("n", "71 - New One")]);
+    await applyFeedToFolderPodcast({ id: show.id, libraryId: lib.id, followsFeed: true }, feed);
+    const [stream] = await episodesOf(show.id);
+    await db.insert(watchState).values({ viewerId: owner.viewer.id, ownerKind: "title", ownerId: stream.id, positionSeconds: 600 });
+    const file = await fileEpisode(lib.id, show.id, "2024-01-01 - 71 - New One.mp3");
+    await db.update(titles).set({ name: "71 - New One" }).where(eq(titles.id, file));
+    await applyFeedToFolderPodcast({ id: show.id, libraryId: lib.id, followsFeed: true }, feed);
+    expect((await episodesOf(show.id)).map((e) => e.id)).toEqual([file]);
+    const [place] = await db.select().from(watchState).where(eq(watchState.viewerId, owner.viewer.id));
+    expect([place.ownerId, place.positionSeconds]).toEqual([file, 600]);
+  });
+
+  it("stops following the feed without touching the files", async () => {
+    const { lib } = await library();
+    const show = await folderShow(lib.id, { followsFeed: true });
+    const file = await fileEpisode(lib.id, show.id, "43 - Wrath of the Khans I.mp3");
+    await applyFeedToFolderPodcast({ id: show.id, libraryId: lib.id, followsFeed: true }, feedOf([item("n", "71 - New One")]));
+    expect(await episodesOf(show.id)).toHaveLength(2);
+    expect(await removeFeed(show.id)).toBe(true);
+    expect((await episodesOf(show.id)).map((e) => e.id)).toEqual([file]);
+    expect((await db.select().from(podcasts).where(eq(podcasts.id, show.id)))[0].followsFeed).toBe(false);
+    expect(await removeFeed(show.id)).toBe(false); // a folder podcast itself is never removed
+  });
+
+  it("takes in a feed podcast the library already follows once the folder is found to be the same show", async () => {
+    const { lib, owner } = await library();
+    const { podcastId: feedId } = await addFeed(lib.id, "http://feeds.example/hh.xml", reader(feedOf([item("n", "71 - New One")], "Unrelated Name"), "http://feeds.example/hh.xml"));
+    await db.insert(viewerPodcastPrefs).values({ viewerId: owner.viewer.id, podcastId: feedId, speed: 1.5 });
+    const show = await folderShow(lib.id, { feedUrl: "https://feeds.example/hh.xml", matchStatus: "matched" });
+    await fileEpisode(lib.id, show.id, "43 - Wrath of the Khans I.mp3");
+    expect(await absorbFeedPodcast(show.id)).toBe(true);
+    expect(await db.select({ id: podcasts.id }).from(podcasts).where(eq(podcasts.libraryId, lib.id))).toEqual([{ id: show.id }]);
+    const eps = await episodesOf(show.id);
+    expect(eps.map((e) => e.name)).toEqual(["43 - Wrath of the Khans I", "71 - New One"]);
+    expect(eps[1].boxFolderId.startsWith(`feed:${show.id}:`)).toBe(true);
+    expect((await db.select().from(viewerPodcastPrefs).where(eq(viewerPodcastPrefs.podcastId, show.id)))[0].speed).toBe(1.5);
+    // Reading the feed again finds those episodes rather than adding them twice.
+    await applyFeedToFolderPodcast({ id: show.id, libraryId: lib.id, followsFeed: true }, feedOf([item("n", "71 - New One")]));
+    expect(await episodesOf(show.id)).toHaveLength(2);
+  });
+});
+

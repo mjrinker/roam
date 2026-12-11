@@ -21,7 +21,8 @@ export function AddFeedForm({ serverId, libraryId }: { serverId: string; library
       const res = await fetch(`/api/libraries/${libraryId}/podcast-feeds`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(typeof body.error === "string" ? body.error : "Couldn't add that feed.");
-      toast.success(body.episodes === 1 ? "Added, with 1 episode." : `Added, with ${body.episodes} episodes.`);
+      const count = body.episodes === 1 ? "1 episode" : `${body.episodes} episodes`;
+      toast.success(typeof body.joined === "string" ? `Joined to ${body.joined}, your files included: ${count} in all.` : `Added, with ${count}.`);
       router.push(`/s/${serverId}/podcast/${body.podcastId}`);
     } catch (err) {
       toast.error((err as Error).message);
@@ -50,19 +51,23 @@ export function AddFeedForm({ serverId, libraryId }: { serverId: string; library
   );
 }
 
-/** Admin only: stop following a feed podcast. */
-export function RemoveFeedButton({ serverId, libraryId, podcastId, name }: { serverId: string; libraryId: string; podcastId: string; name: string }) {
+/** Admin only: stop following a feed podcast, or (keepsFiles) a folder podcast's feed. */
+export function RemoveFeedButton({ serverId, libraryId, podcastId, name, keepsFiles = false }: { serverId: string; libraryId: string; podcastId: string; name: string; keepsFiles?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   async function remove() {
-    if (!window.confirm(`Stop following ${name}? Its episodes, and everyone's place in them, will be removed.`)) return;
+    const ask = keepsFiles
+      ? `Stop following ${name}'s feed? The episodes played from the feed, and everyone's place in them, will be removed. Your own files stay.`
+      : `Stop following ${name}? Its episodes, and everyone's place in them, will be removed.`;
+    if (!window.confirm(ask)) return;
     setBusy(true);
     try {
       const res = await fetch(`/api/podcasts/${podcastId}`, { method: "DELETE" });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(typeof body.error === "string" ? body.error : "Couldn't remove it.");
-      toast.success(`Stopped following ${name}.`);
-      router.push(`/s/${serverId}/library/${libraryId}`);
+      toast.success(`Stopped following ${name}${keepsFiles ? "'s feed" : ""}.`);
+      if (keepsFiles) router.refresh();
+      else router.push(`/s/${serverId}/library/${libraryId}`);
     } catch (err) {
       toast.error((err as Error).message);
       setBusy(false);

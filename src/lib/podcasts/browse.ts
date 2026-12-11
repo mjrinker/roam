@@ -40,7 +40,7 @@ export interface EpisodeRow {
 }
 
 export interface PodcastPage {
-  podcast: PodcastCard & { libraryId: string; libraryName: string; description: string | null; websiteUrl: string | null; source: "folder" | "feed"; matched: boolean };
+  podcast: PodcastCard & { libraryId: string; libraryName: string; description: string | null; websiteUrl: string | null; source: "folder" | "feed"; followsFeed: boolean; matched: boolean };
   episodes: EpisodeRow[];
   /** This profile's choices for the podcast. */
   oldestFirst: boolean;
@@ -100,6 +100,7 @@ export async function getPodcast(ex: Db, scope: Scope & { podcastId: string }): 
       description: podcasts.description,
       websiteUrl: podcasts.websiteUrl,
       source: podcasts.source,
+      followsFeed: podcasts.followsFeed,
       matched: sql<boolean>`${podcasts.matchStatus} = 'matched'`,
     })
     .from(podcasts)

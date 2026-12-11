@@ -44,7 +44,7 @@ describe("matching podcasts", () => {
   it("fills in author, picture, website and feed, then the feed's description and the episodes' dates", async () => {
     const lib = await library();
     const p = await podcast(lib.id, "Show");
-    const ep = await makeTitle(db, lib.id, { kind: "audiobook", name: "First Episode", podcastId: p.id, releasedAt: new Date("2023-01-01T00:00:00Z"), releasedAtSource: "tag" });
+    const ep = await makeTitle(db, lib.id, { kind: "audiobook", name: "First Episode", boxFolderId: `file:x${++n}`, podcastId: p.id, releasedAt: new Date("2023-01-01T00:00:00Z"), releasedAtSource: "tag" });
     await db.insert(mediaFiles).values({ ownerKind: "title", ownerId: ep.id, partIndex: 0, boxFileId: `b${++n}`, filename: "first.mp3" });
     const searched: string[] = [];
     await matchPodcasts(lib.id, Infinity, [], { search: async (name) => (searched.push(name), [apple("Show")]), readFeed: async () => feed, readAppleEpisodes: async () => [] });
@@ -107,7 +107,7 @@ describe("matching podcasts", () => {
     const item = (title: string, at: string, audioUrl: string | null = null): FeedEpisode => ({ guid: title, title, description: null, publishedAt: new Date(at), audioUrl, audioType: null, sizeBytes: null, durationSeconds: null, imageUrl: null });
     const show: ParsedFeed = { ...feed, episodes: [item("First Episode", "2021-04-01T10:00:00Z"), item("Second Episode", "2021-05-01T10:00:00Z"), item("Third Episode", "2021-06-01T10:00:00Z", "https://cdn.example/8253527_abc.mp3")] };
     const make = async (name: string, fileName: string, tagTitle: string | null = null) => {
-      const t = await makeTitle(db, lib.id, { kind: "audiobook", name, podcastId: p.id, tagTitle, nameSource: "filename" });
+      const t = await makeTitle(db, lib.id, { kind: "audiobook", name, boxFolderId: `file:x${++n}`, podcastId: p.id, tagTitle, nameSource: "filename" });
       await db.insert(mediaFiles).values({ ownerKind: "title", ownerId: t.id, partIndex: 0, boxFileId: `b${++n}`, filename: fileName });
       return t.id;
     };
