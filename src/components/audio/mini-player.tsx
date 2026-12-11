@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Artwork as Image } from "@/components/ui/artwork";
 import Link from "next/link";
-import { ChevronUp, Headphones, List, Loader2, Moon, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, X } from "lucide-react";
+import { Car, ChevronUp, Headphones, List, Loader2, Moon, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatClock } from "@/lib/player/timeline";
 import { SpeedMenu } from "@/components/player/speed-menu";
@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { NowPlayingSheet } from "@/components/audio/now-playing-sheet";
+import { DrivingMode } from "@/components/audio/driving-mode";
 import { useVideoSession } from "@/components/player/video-session";
 import {
   SKIP_BACK_SECONDS,
@@ -64,6 +65,8 @@ export function MiniPlayer({ serverId }: { serverId: string }) {
   const video = useVideoSession();
   const [drag, setDrag] = useState<number | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [driving, setDriving] = useState(false);
+  const leaveDriving = useCallback(() => setDriving(false), []);
   // The video's floating bar takes this spot while it is the one in use: only one bar at a time.
   if (!p?.book || video?.barShown) return null;
   const { book } = p;
@@ -217,6 +220,10 @@ export function MiniPlayer({ serverId }: { serverId: string }) {
           </DropdownMenu>
         </div>
 
+        {/* On the narrowest phones the bar has no room for it: the expanded player has it too. */}
+        <IconButton label="Driving mode" onClick={() => setDriving(true)} className="hidden min-[400px]:flex">
+          <Car className="size-5" />
+        </IconButton>
         <IconButton label="Expand player" onClick={() => setExpanded(true)}>
           <ChevronUp className="size-5" />
         </IconButton>
@@ -225,7 +232,16 @@ export function MiniPlayer({ serverId }: { serverId: string }) {
         </IconButton>
       </div>
 
-      <NowPlayingSheet serverId={serverId} open={expanded} onOpenChange={setExpanded} />
+      <NowPlayingSheet
+        serverId={serverId}
+        open={expanded}
+        onOpenChange={setExpanded}
+        onDriving={() => {
+          setExpanded(false);
+          setDriving(true);
+        }}
+      />
+      {driving && <DrivingMode onClose={leaveDriving} />}
       </div>
     </>
   );

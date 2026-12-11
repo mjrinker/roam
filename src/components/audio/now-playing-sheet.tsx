@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Artwork as Image } from "@/components/ui/artwork";
 import Link from "next/link";
-import { ChevronDown, Headphones, Loader2, Pause, Play, RotateCcw, RotateCw } from "lucide-react";
+import { Car, ChevronDown, Headphones, Loader2, Pause, Play, RotateCcw, RotateCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatClock, PLAYBACK_RATES } from "@/lib/player/timeline";
 import { formatSpeed } from "@/lib/player/speed";
@@ -58,10 +58,13 @@ export function NowPlayingSheet({
   serverId,
   open,
   onOpenChange,
+  onDriving,
 }: {
   serverId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Switches to driving mode (large type and buttons, for the car). */
+  onDriving?: () => void;
 }) {
   const p = useAudioPlayer();
   const [drag, setDrag] = useState<number | null>(null);
@@ -160,6 +163,16 @@ export function NowPlayingSheet({
             <RotateCw className="size-6" />
           </button>
         </div>
+
+        {onDriving && (
+          <button
+            type="button"
+            onClick={onDriving}
+            className="flex h-11 items-center justify-center gap-2 rounded-xl bg-white/[0.06] text-sm font-medium ring-1 ring-white/10 transition-colors outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Car className="size-4" /> Driving mode
+          </button>
+        )}
 
         <LyricsPanel titleId={book.titleId} position={p.position} onSeek={p.seek} />
 
