@@ -7,6 +7,7 @@ import type { TitleKind } from "@/lib/db/schema";
 import type { FileTreeKind } from "@/lib/libraries/profile";
 import { isAudioFile, isImageFile, isVideoFile } from "@/lib/scan/conventions";
 import { parseTrackFileName } from "@/lib/music/placement";
+import { episodeNameFromFile } from "@/lib/podcasts/placement";
 
 export interface TreeProfile {
   libraryKind: FileTreeKind;
@@ -118,6 +119,8 @@ export const PODCASTS_PROFILE: TreeProfile = {
   // A podcast's tags name the show as the artist and album: neither is an episode's author or series.
   artistAsAuthor: false,
   groupsIntoPodcasts: true,
+  // Named after the file, never its tags (which are hard to change in cloud storage); the tags' title only helps find it in the feed.
+  nameFromFile: episodeNameFromFile,
 };
 
 /** RAW camera files, TIFF, BMP, AVIF: pictures Roam can't show (Box makes no usable preview for most of them). */

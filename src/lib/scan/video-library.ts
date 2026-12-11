@@ -231,6 +231,11 @@ export async function syncVideoDirectory(
               : {}),
             ...(profile.groupsIntoPodcasts
               ? {
+                  // An episode is named after its file. The feed's title stands in only for a file whose name is an id the feed knows,
+                  // or one found by its tags' title (nameSource 'online'), and only until the file is renamed: then it's matched afresh.
+                  name: sql`CASE WHEN ${titles.nameSource} = 'online' AND ${titles.sortKey} IS NOT DISTINCT FROM excluded.sort_key THEN ${titles.name} ELSE excluded.name END`,
+                  nameSource: sql`CASE WHEN ${titles.nameSource} = 'online' AND ${titles.sortKey} IS NOT DISTINCT FROM excluded.sort_key THEN 'online' ELSE 'filename' END`,
+                  metadataStatus: sql`CASE WHEN ${titles.sortKey} IS NOT DISTINCT FROM excluded.sort_key THEN ${titles.metadataStatus} ELSE 'pending' END`,
                   releasedAt: sql`CASE WHEN ${titles.releasedAtSource} IN ('tag', 'feed') THEN ${titles.releasedAt} ELSE COALESCE(excluded.released_at, ${titles.releasedAt}) END`,
                   releasedAtSource: sql`CASE WHEN ${titles.releasedAtSource} IN ('tag', 'feed') THEN ${titles.releasedAtSource} ELSE COALESCE(excluded.released_at_source, ${titles.releasedAtSource}) END`,
                 }
@@ -304,7 +309,7 @@ export async function syncVideoDirectory(
       const { name, year } = titleFromFileName(profileFileName(profile, f.name));
       await tx
         .update(titles)
-        .set({ name, year, nameSource: "filename", posterUrl: null, ...(profile.photoMeta
+        .set({ name, year, nameSource: "filename", posterUrl: null, ...(profile.groupsIntoPodcasts ? { tagTitle: null, metadataStatus: "pending" as const } : {}), ...(profile.photoMeta
             ? {
                 // A date set by hand stays with the picture; any other belongs to the old contents and is read again.
                 takenAt: sql`CASE WHEN ${titles.takenAtSource} = 'manual' THEN ${titles.takenAt} ELSE ${boxTakenAt(f, scannedAt).at.toISOString()}::timestamptz END`,

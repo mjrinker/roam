@@ -3,6 +3,8 @@
  * its author, its picture, its website and, above all, its feed, from which its description and its episodes' dates and descriptions are
  * read. Matching is careful: every word of the folder's name must be in the directory's name, with few words more.
  */
+import { htmlToText, type FeedEpisode } from "./feed";
+
 export interface AppleResult {
   appleId: number;
   name: string;
@@ -76,4 +78,45 @@ export async function searchApplePodcasts(name: string, fetchImpl: Fetch = fetch
     if (appleId === null || !name) return [];
     return [{ appleId, name, author: str(o.artistName), feedUrl: httpUrl(o.feedUrl), artworkUrl: httpUrl(o.artworkUrl600) ?? httpUrl(o.artworkUrl100), websiteUrl: httpUrl(o.collectionViewUrl) }];
   });
+}
+
+const LOOKUP = "https://itunes.apple.com/lookup";
+
+/**
+ * A podcast's episodes as the Apple Podcasts directory lists them (up to its 200 newest), for their dates: Apple keeps some episodes a
+ * feed has since dropped. Shaped like a feed's items. Throws on a network failure or a bad answer.
+ */
+export async function appleEpisodes(appleId: number, fetchImpl: Fetch = fetch): Promise<FeedEpisode[]> {
+  const url = `${LOOKUP}?${new URLSearchParams({ id: String(appleId), media: "podcast", entity: "podcastEpisode", limit: "200" })}`;
+  const res = await fetchImpl(url, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error(`Apple Podcasts episodes: HTTP ${res.status}`);
+  const body = (await res.json()) as { results?: unknown[] };
+  return (Array.isArray(body.results) ? body.results : []).flatMap((r) => {
+    const o = r as Record<string, unknown>;
+    if (o.wrapperType !== "podcastEpisode" && o.kind !== "podcast-episode") return [];
+    const title = str(o.trackName);
+    if (!title) return [];
+    const at = str(o.releaseDate) ? new Date(o.releaseDate as string) : null;
+    const audioUrl = httpUrl(o.episodeUrl);
+    return [
+      {
+        guid: str(o.episodeGuid) ?? audioUrl ?? `apple:${String(o.trackId ?? title)}`,
+        title,
+        description: htmlToText(str(o.description)),
+        publishedAt: at && !Number.isNaN(at.getTime()) ? at : null,
+        audioUrl,
+        audioType: null,
+        sizeBytes: null,
+        durationSeconds: typeof o.trackTimeMillis === "number" && o.trackTimeMillis > 0 ? Math.round(o.trackTimeMillis / 1000) : null,
+        imageUrl: httpUrl(o.artworkUrl600),
+      },
+    ];
+  });
+}
+
+/** A feed's items, then Apple's for episodes the feed no longer lists (the same title or audio file is the same episode). */
+export function withAppleEpisodes(feedItems: readonly FeedEpisode[], apple: readonly FeedEpisode[]): FeedEpisode[] {
+  const titles = new Set(feedItems.map((i) => nameWords(i.title).join(" ")));
+  const audio = new Set(feedItems.map((i) => i.audioUrl).filter(Boolean));
+  return [...feedItems, ...apple.filter((i) => !titles.has(nameWords(i.title).join(" ")) && !(i.audioUrl && audio.has(i.audioUrl)))];
 }

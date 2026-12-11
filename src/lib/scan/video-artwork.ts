@@ -82,14 +82,15 @@ async function readFileTags(
 }
 
 /**
- * What a read's tags set on the title. Every kind: the embedded title (which a rescan then never
- * overwrites) and year. Video: the description. Audio: the artist as the author (explicitly null when
+ * What a read's tags set on the title. Every kind but podcasts: the embedded title (which a rescan then never
+ * overwrites). Every kind: the year. Video: the description. Audio: the artist as the author (explicitly null when
  * the file names none, so a replaced file can't keep a stale one), the description, and the album as the
  * series, but only when it isn't just the title again (an m4b's album usually is).
  */
 function titleColumns(tags: FileTags, profile: TreeProfile, currentName: string) {
   const base = {
-    ...(tags.title ? { name: tags.title, nameSource: "embedded" as const } : {}),
+    // A podcast episode keeps its file's name (see tagTitle below).
+    ...(tags.title && !profile.groupsIntoPodcasts ? { name: tags.title, nameSource: "embedded" as const } : {}),
     ...(tags.year ? { year: tags.year } : {}),
     ...(tags.description ? { overview: tags.description } : {}),
   };
@@ -99,6 +100,10 @@ function titleColumns(tags: FileTags, profile: TreeProfile, currentName: string)
     const released = releaseDateFromTag(tags.date);
     return {
       ...base,
+      // An episode keeps its file's name; the tags' title is kept only to find it in the feed.
+      tagTitle: tags.title?.toWellFormed() ?? null,
+      // A title read just now is another chance to find an episode its file's name didn't.
+      metadataStatus: sql`CASE WHEN ${titles.metadataStatus} = 'not_found' THEN 'pending' ELSE ${titles.metadataStatus} END`,
       seriesName: tags.album?.toWellFormed() ?? null,
       ...(released
         ? {

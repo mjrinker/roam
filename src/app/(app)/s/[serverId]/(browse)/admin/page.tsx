@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db/client";
-import { libraries, librarySources, scanRuns, servers, titles, viewers } from "@/lib/db/schema";
+import { libraries, librarySources, mediaFiles, podcasts, scanRuns, servers, titles, viewers } from "@/lib/db/schema";
 import { requireServerAdmin } from "@/lib/auth/guards";
 import { LibraryManager } from "@/components/admin/library-manager";
 import { DeleteServerButton } from "@/components/admin/delete-server-button";
@@ -13,6 +13,7 @@ import { parseStorageId } from "@/lib/storage/ids";
 import { InviteManager } from "@/components/admin/invite-manager";
 import { JoinLinkManager } from "@/components/admin/join-link-manager";
 import { UnmatchedTitles } from "@/components/admin/unmatched-titles";
+import { UnfoundEpisodes } from "@/components/podcasts/unfound-episodes";
 import { OwnershipManager } from "@/components/admin/ownership-manager";
 import { loadSettings, openClaims } from "@/lib/ownership/owners";
 import { Breadcrumbs } from "@/components/shell/breadcrumbs";
@@ -127,6 +128,19 @@ async function LibrariesTab({ serverId }: { serverId: string }) {
         .orderBy(desc(titles.addedAt))
     : [];
 
+  // Podcast files their show's feed doesn't have (named after the file, they're found by its name or tags; see lib/podcasts/match).
+  const podcastLibraries = allLibraries.filter((l) => l.kind === "podcasts");
+  const unfoundEpisodes = podcastLibraries.length
+    ? await db
+        .select({ id: titles.id, libraryId: titles.libraryId, fileName: mediaFiles.filename, podcastName: podcasts.name })
+        .from(titles)
+        .innerJoin(podcasts, eq(podcasts.id, titles.podcastId))
+        .leftJoin(mediaFiles, and(eq(mediaFiles.ownerKind, "title"), eq(mediaFiles.ownerId, titles.id), eq(mediaFiles.partIndex, 0)))
+        .where(and(inArray(titles.libraryId, podcastLibraries.map((l) => l.id)), eq(titles.metadataStatus, "not_found")))
+        .orderBy(asc(podcasts.sortKey), asc(titles.sortKey))
+        .limit(200)
+    : [];
+
   // Most-recent scan_runs rows across this server's libraries, enough to
   // find the latest one per library.
   const recentScans = libraryIds.length
@@ -177,6 +191,9 @@ async function LibrariesTab({ serverId }: { serverId: string }) {
           author: t.folderAuthor,
           metadataStatus: t.metadataStatus as "pending" | "not_found",
         }))}
+      />
+      <UnfoundEpisodes
+        episodes={unfoundEpisodes.map((e) => ({ id: e.id, fileName: e.fileName, podcastName: e.podcastName, libraryName: podcastLibraries.find((l) => l.id === e.libraryId)?.name ?? "" }))}
       />
     </div>
   );

@@ -6,20 +6,23 @@
 import { and, eq, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db/client";
 import { mediaFiles, podcasts, titles } from "@/lib/db/schema";
-import { pickMatch, searchApplePodcasts, type AppleResult } from "./apple";
+import { appleEpisodes, pickMatch, searchApplePodcasts, withAppleEpisodes, type AppleResult } from "./apple";
 import { matchFeedItems } from "./episode-match";
-import { parseFeed, type ParsedFeed } from "./feed";
+import { parseFeed, type FeedEpisode, type ParsedFeed } from "./feed";
 import { fetchPublicText } from "./safe-fetch";
 
 const MAX_TRIES = 3;
 const RETRY_AFTER_MS = 6 * 3600_000;
 /** A matched podcast's feed is read again this often, for episodes added since. */
 export const FEED_REFRESH_MS = 24 * 3600_000;
+/** A podcast with episodes not yet looked for in its feed (new files, renamed ones) has it read again, but not more often than this. */
+const NEW_EPISODES_REFRESH_MS = 10 * 60_000;
 const PER_PASS = 10;
 
 export interface MatchDeps {
   search?: (name: string) => Promise<AppleResult[]>;
   readFeed?: (url: string) => Promise<ParsedFeed | null>;
+  readAppleEpisodes?: (appleId: number) => Promise<FeedEpisode[]>;
   now?: () => Date;
 }
 
@@ -29,6 +32,7 @@ const defaultReadFeed = async (url: string) => parseFeed((await fetchPublicText(
 export async function matchPodcasts(libraryId: string, deadline: number, errors: string[], deps: MatchDeps = {}): Promise<boolean> {
   const search = deps.search ?? ((name: string) => searchApplePodcasts(name));
   const readFeed = deps.readFeed ?? defaultReadFeed;
+  const readApple = deps.readAppleEpisodes ?? ((id: number) => appleEpisodes(id));
   const now = deps.now?.() ?? new Date();
 
   // 1. Looking up: folder podcasts not yet matched, with tries left and not tried too recently ("Other episodes" is no podcast).
@@ -74,16 +78,23 @@ export async function matchPodcasts(libraryId: string, deadline: number, errors:
       .where(eq(podcasts.id, p.id));
   }
 
-  // 2. Feeds: matched folder podcasts whose feed hasn't been read lately.
+  // 2. Feeds: matched folder podcasts whose feed hasn't been read lately, or that have episodes not yet looked for in it.
   const feeds = await db
-    .select({ id: podcasts.id, name: podcasts.name, feedUrl: podcasts.feedUrl, artworkSource: podcasts.artworkSource })
+    .select({ id: podcasts.id, name: podcasts.name, feedUrl: podcasts.feedUrl, appleId: podcasts.appleId, artworkSource: podcasts.artworkSource })
     .from(podcasts)
     .where(
       and(
         eq(podcasts.libraryId, libraryId),
         eq(podcasts.source, "folder"),
         isNotNull(podcasts.feedUrl),
-        or(isNull(podcasts.fetchedAt), lt(podcasts.fetchedAt, new Date(now.getTime() - FEED_REFRESH_MS)))
+        or(
+          isNull(podcasts.fetchedAt),
+          lt(podcasts.fetchedAt, new Date(now.getTime() - FEED_REFRESH_MS)),
+          and(
+            lt(podcasts.fetchedAt, new Date(now.getTime() - NEW_EPISODES_REFRESH_MS)),
+            sql`EXISTS (SELECT 1 FROM ${titles} WHERE ${titles.podcastId} = ${podcasts.id} AND ${titles.metadataStatus} = 'pending')`
+          )
+        )
       )
     )
     .limit(PER_PASS + 1);
@@ -107,27 +118,53 @@ export async function matchPodcasts(libraryId: string, deadline: number, errors:
         ...(p.artworkSource === null && feed.imageUrl ? { artworkUrl: feed.imageUrl, artworkSource: "feed" as const } : {}),
       })
       .where(eq(podcasts.id, p.id));
-    await applyFeedToEpisodes(p.id, feed);
+    // Apple's list dates episodes the feed has dropped; without it, the feed alone still does.
+    let apple: FeedEpisode[] = [];
+    if (p.appleId !== null) {
+      try {
+        apple = await readApple(p.appleId);
+      } catch (err) {
+        errors.push(`podcast episodes ${p.name}: ${(err as Error).message}`);
+      }
+    }
+    await applyFeedToEpisodes(p.id, { ...feed, episodes: withAppleEpisodes(feed.episodes, apple) });
   }
   return pending.length > PER_PASS || feeds.length > PER_PASS;
 }
 
-/** Dates (and, where the file had none, describes) a podcast's episodes from its feed. */
+/**
+ * Dates (and, where the file had none, describes) a podcast's episodes from its feed. An episode found by its file's name keeps that name;
+ * one found by its tags' title or its audio file is called by the feed's title (until the file is renamed). One the feed doesn't have is
+ * marked not found, for the admin page to list, unless it was found before (a feed drops old episodes).
+ */
 export async function applyFeedToEpisodes(podcastId: string, feed: ParsedFeed): Promise<number> {
   const episodes = await db
-    .select({ id: titles.id, name: titles.name, fileName: mediaFiles.filename })
+    .select({ id: titles.id, name: titles.name, tagTitle: titles.tagTitle, fileName: mediaFiles.filename })
     .from(titles)
     .leftJoin(mediaFiles, and(eq(mediaFiles.ownerKind, "title"), eq(mediaFiles.ownerId, titles.id), eq(mediaFiles.partIndex, 0)))
     .where(and(eq(titles.podcastId, podcastId), eq(titles.kind, "audiobook")));
+  // An episode already called by the feed's title is found by that title again, as if it were its own name.
   const matched = matchFeedItems(episodes, feed.episodes);
-  for (const [id, item] of matched) {
+  for (const e of episodes) {
+    const m = matched.get(e.id);
+    if (!m) {
+      await db
+        .update(titles)
+        .set({ metadataStatus: "not_found" })
+        .where(and(eq(titles.id, e.id), eq(titles.podcastId, podcastId), ne(titles.metadataStatus, "matched")));
+      continue;
+    }
+    const { item, via } = m;
+    const renamed = via !== "name" ? { name: item.title.slice(0, 300), nameSource: "online" as const } : {};
     await db
       .update(titles)
       .set({
+        ...renamed,
+        metadataStatus: "matched",
         ...(item.publishedAt ? { releasedAt: item.publishedAt, releasedAtSource: "feed" as const } : {}),
         overview: sql`COALESCE(${titles.overview}, ${item.description})`,
       })
-      .where(and(eq(titles.id, id), eq(titles.podcastId, podcastId)));
+      .where(and(eq(titles.id, e.id), eq(titles.podcastId, podcastId)));
   }
   return matched.size;
 }

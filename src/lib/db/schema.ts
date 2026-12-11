@@ -474,6 +474,9 @@ export const titles = pgTable(
     podcastId: uuid("podcast_id").references((): AnyPgColumn => podcasts.id, { onDelete: "set null" }),
     releasedAt: timestamp("released_at", { withTimezone: true }),
     releasedAtSource: text("released_at_source").$type<"storage" | "name" | "tag" | "feed">(),
+    // Podcast libraries: the title in the file's own tags. An episode is named after its file; this is only a second way to find it in
+    // the podcast's feed when the file's name doesn't.
+    tagTitle: text("tag_title"),
     // The scan cycle (libraries.scan_cycle_id) in which this video was last seen in Box.
     lastSeenCycle: uuid("last_seen_cycle"),
     // When a scan first found this video gone from Box (null while it is present). Cleanup waits a

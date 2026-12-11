@@ -67,8 +67,8 @@ describe("scanning a podcast library", () => {
     expect(pod).toMatchObject({ source: "folder", sourceKey: "Hardcore History", name: "Hardcore History", sortKey: "hardcore history" });
     const eps = await db.select().from(titles).where(eq(titles.libraryId, lib.id)).orderBy(asc(titles.name));
     expect(eps.map((e) => [e.name, e.podcastId === pod.id, e.releasedAt?.toISOString() ?? null, e.releasedAtSource])).toEqual([
-      ["2024-03-05 - Supernova in the East", true, "2024-03-05T12:00:00.000Z", "name"],
       ["Q&A", true, null, null],
+      ["Supernova in the East", true, "2024-03-05T12:00:00.000Z", "name"], // named after the file, its date dropped
       ["Wrath of the Khans", true, may.toISOString(), "storage"],
     ]);
   });
@@ -92,6 +92,18 @@ describe("scanning a podcast library", () => {
     const names = await db.select({ name: podcasts.name, key: podcasts.sourceKey }).from(podcasts).where(eq(podcasts.libraryId, lib.id)).orderBy(asc(podcasts.sortKey));
     expect(names).toEqual([{ name: "The Daily", key: "album:the daily" }, { name: "Radiolab", key: "Radiolab" }, { name: "Other episodes", key: "loose" }]);
     expect(loose).toHaveLength(2);
+  });
+
+  it("keeps the feed's name for an episode found by its tags or audio file until the file is renamed, then looks for it afresh", async () => {
+    const lib = await library();
+    const ep = file("8253527_abc.mp3");
+    await scan(lib.id, folder("Show", [ep]));
+    await db.update(titles).set({ name: "The Feed's Title", nameSource: "online", metadataStatus: "matched" }).where(eq(titles.libraryId, lib.id));
+    await scan(lib.id, folder("Show", [ep]));
+    const view = async () => (await db.select().from(titles).where(eq(titles.libraryId, lib.id))).map((t) => [t.name, t.nameSource, t.metadataStatus])[0];
+    expect(await view()).toEqual(["The Feed's Title", "online", "matched"]);
+    await scan(lib.id, folder("Show", [{ ...ep, name: "2020-02-02 - My Own Name.mp3" }]));
+    expect(await view()).toEqual(["My Own Name", "filename", "pending"]);
   });
 
   it("removes a podcast left with no episodes", async () => {

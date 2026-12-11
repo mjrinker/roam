@@ -28,3 +28,15 @@ export function placeEpisode(folderPath: string | null, albumTag: string | null)
   if (album) return { key: `album:${nameKey(album)}`, name: album, sortKey: artistSortKey(album) };
   return { key: "loose", name: LOOSE_EPISODES_NAME, sortKey: "￿" }; // listed last
 }
+
+const LEADING_DATE_RE = /^\s*(?:(?:19|20)\d{2}[-. _](?:\d{2})[-. _](?:\d{2})|(?:\d{2})[-. _](?:\d{2})[-. _](?:19|20)\d{2})(?!\d)[\s._–—-]*/;
+
+/**
+ * An episode's name from its file's name: the extension and a leading release date ("2024-03-05 - ", "05.03.2024 ") dropped, the date
+ * having already dated it. An episode number stays ("43 - Wrath of the Khans I"): a podcast's numbers are part of its episodes' names.
+ */
+export function episodeNameFromFile(fileName: string): string {
+  const base = fileName.replace(/\.[A-Za-z0-9]{1,5}$/, "");
+  const name = base.replace(LEADING_DATE_RE, "").trim();
+  return name || base.trim() || fileName;
+}
