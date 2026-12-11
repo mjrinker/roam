@@ -44,7 +44,6 @@ import type { PlayManifest, PlayOwnerKind } from "@/lib/player/types";
 import { unsupportedCodecsParam } from "@/lib/player/codec-query";
 import { createLinkExpiry } from "@/lib/player/link-expiry";
 import { describeElement, loadedAhead } from "@/lib/player/stall-info";
-import { createPlayerLog, MEDIA_EVENTS } from "@/lib/player/debug-log";
 import {
   crossedVirtualEnd,
   remainingInSegment,
@@ -359,35 +358,7 @@ export function SeamlessPlayer({
   const recoveriesRef = useRef(0);
   // What the element said it was doing the last time it stalled (see describeElement), shown with the stall message.
   const stallInfoRef = useRef<string | null>(null);
-  // What the media elements did, for an admin's player: sent when playback doesn't get going, or when the player is left after trouble.
-  const logRef = useRef(createPlayerLog());
-  const sendLog = useCallback((reason: "stall" | "leave" | "error") => {
-    const m = manifestRef.current;
-    const log = logRef.current;
-    if (!m?.debugLog || log.entries().length === 0) return;
-    const body = JSON.stringify({ ownerKind: m.ownerKind, ownerId: m.ownerId, reason, events: log.entries() });
-    log.clear();
-    const blob = new Blob([body], { type: "application/json" });
-    if (!navigator.sendBeacon?.("/api/playback/debug", blob)) void fetch("/api/playback/debug", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => undefined);
-  }, []);
   const [stallInfo, setStallInfo] = useState<string | null>(null);
-  useEffect(() => {
-    const offs: (() => void)[] = [];
-    videoRefs.current.forEach((el, slot) => {
-      if (!el) return;
-      for (const name of MEDIA_EVENTS) {
-        const on = () => logRef.current.event(name, slot, el);
-        el.addEventListener(name, on);
-        offs.push(() => el.removeEventListener(name, on));
-      }
-    });
-    const onVisibility = () => logRef.current.note(document.hidden ? "hidden" : "visible");
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      offs.forEach((off) => off());
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, []);
   // The viewer pressed back and the page behind is still loading.
   const [leaving, setLeaving] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -589,7 +560,6 @@ export function SeamlessPlayer({
     // The start is also asked for in the address (a media fragment, which iPhones honour where an early jump can be lost); it is never sent
     // to the server.
     front.src = pendingStartRef.current ? `${segment.url}#t=${startAt.toFixed(3)}` : segment.url;
-    logRef.current.note("open", { at: Number(startAt.toFixed(2)), part: segment.index, parts: manifest.segments.length, version: manifest.version ?? null, local: !!localFilesRef.current });
     front.currentTime = 0;
     const onLoaded = () => {
       front.currentTime = startAt;
@@ -850,8 +820,6 @@ export function SeamlessPlayer({
             return;
           }
           stallInfoRef.current = "didn't move";
-          logRef.current.note("no progress", { from: Number(from.toFixed(2)) });
-          sendLog("stall");
           recoverRef.current(true);
         };
         resumeWatchRef.current = setTimeout(check, resuming ? RESUME_STALL_MS : FIRST_PLAY_STALL_MS);
@@ -889,7 +857,6 @@ export function SeamlessPlayer({
       const onError = () => {
         if (frontSlotRef.current !== slot) return;
         stallInfoRef.current = `file error ${el.error?.code ?? "?"}${el.error?.message ? ` (${el.error.message})` : ""}`;
-        sendLog("error");
         // Most likely the part's link ran out: load the same place afresh, playing on if it was playing.
         recoverRef.current(playingRef.current);
       };
@@ -919,7 +886,7 @@ export function SeamlessPlayer({
     });
 
     return () => cleanups.forEach((fn) => fn());
-  }, [advanceToNextSegment, maybePreloadNext, saveProgress, showControls, sendLog, ownerKind, ownerId]);
+  }, [advanceToNextSegment, maybePreloadNext, saveProgress, showControls, ownerKind, ownerId]);
 
   // Manifest URLs expire — proactively refresh a bit before they do, so a
   // long first segment doesn't run into an expired *next* segment URL.
@@ -998,21 +965,13 @@ export function SeamlessPlayer({
       setError(null);
       setStallInfo(null);
       // The play is started here, in the press, which is what lets an iPhone start it; if it fails (not for want of a press), load afresh.
-      logRef.current.note("press play", { ct: Number(front.currentTime.toFixed(2)), rs: front.readyState, ns: front.networkState });
-      front.play().then(
-        () => logRef.current.note("play resolved"),
-        (err: unknown) => {
-          const name = (err as { name?: string } | null)?.name ?? "?";
-          logRef.current.note("play rejected", { name });
-          // Only "no file this can play" is worth loading afresh (a link that stopped working). An AbortError is a play interrupted, by
-          // a pause or a new load: nothing went wrong. A NotAllowedError needs a press, which the Play button gives.
-          if (name === "NotSupportedError") recoverRef.current(true);
-        }
-      );
-    } else {
-      logRef.current.note("press pause");
-      front.pause();
-    }
+      front.play().catch((err: unknown) => {
+        const name = (err as { name?: string } | null)?.name ?? "?";
+        // Only "no file this can play" is worth loading afresh (a link that stopped working). An AbortError is a play interrupted, by
+        // a pause or a new load: nothing went wrong. A NotAllowedError needs a press, which the Play button gives.
+        if (name === "NotSupportedError") recoverRef.current(true);
+      });
+    } else front.pause();
   }, []);
 
   const seekTo = useCallback((targetGlobal: number) => {
@@ -1089,7 +1048,6 @@ export function SeamlessPlayer({
       }
       recoveriesRef.current++;
       const at = currentGlobalTime();
-      logRef.current.note("reload", { why: stallInfoRef.current, at: Number(at.toFixed(2)), try: recoveriesRef.current });
       const token = ++switchTokenRef.current;
       setError(null);
       setBuffering(true);
@@ -1265,14 +1223,11 @@ export function SeamlessPlayer({
   useEffect(() => {
     const flush = () => {
       if (manifestRef.current && hasPlayedRef.current && !finishedRef.current && !pendingStartRef.current) saveProgress(currentGlobalTime(), false);
-      // Left after trouble (a stall, an error, the player stepping in): what happened goes to the admin's log.
-      if (logRef.current.eventful) sendLog("leave");
-      else logRef.current.clear();
     };
     flushRef.current = flush;
     window.addEventListener("pagehide", flush);
     return () => window.removeEventListener("pagehide", flush);
-  }, [saveProgress, currentGlobalTime, sendLog]);
+  }, [saveProgress, currentGlobalTime]);
 
   // Shrinking to the bar ends fullscreen.
   useEffect(() => {

@@ -1816,23 +1816,3 @@ export const feedbackComments = pgTable(
   },
   (t) => [index("feedback_comments_item_idx").on(t.itemId, t.createdAt)]
 ).enableRLS();
-
-// ── player_debug_logs ────────────────────────────────────────────────────
-// What a server admin's video player saw (the media element's events and states, with times) when playback didn't get going or the
-// player was left: for finding why a video won't play on a given device. No video addresses are kept, only the host the file came from.
-export const playerDebugLogs = pgTable(
-  "player_debug_logs",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    accountId: uuid("account_id").notNull(),
-    ownerKind: text("owner_kind").notNull(),
-    ownerId: uuid("owner_id").notNull(),
-    // Why it was sent: "stall", "leave", "error".
-    reason: text("reason").notNull(),
-    userAgent: text("user_agent"),
-    // [{ t: ms since the player opened, e: event name, ...element state }]
-    events: jsonb("events").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [index("player_debug_logs_created_idx").on(t.createdAt)]
-).enableRLS();

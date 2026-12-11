@@ -1,0 +1,1 @@
+DROP TABLE "player_debug_logs" CASCADE;
