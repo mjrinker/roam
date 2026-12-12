@@ -62,14 +62,15 @@ export default async function AdminPage({
         </p>
       </div>
 
-      <nav aria-label="Server settings sections" className="flex gap-1 overflow-x-auto border-b border-white/10">
+      {/* Scrolls sideways only: the line under the tabs is an inset shadow the active tab's underline covers, so nothing sticks out below. */}
+      <nav aria-label="Server settings sections" className="flex gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain shadow-[inset_0_-1px_0_rgb(255_255_255/0.1)]">
         {TABS.map((t) => (
           <Link
             key={t.id}
             href={t.id === "libraries" ? `/s/${serverId}/admin` : `/s/${serverId}/admin?tab=${t.id}`}
             aria-current={t.id === tab ? "page" : undefined}
             title={t.hint}
-            className={cn("-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium transition-colors", t.id === tab ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
+            className={cn("shrink-0 border-b-2 px-3 py-2 text-sm font-medium transition-colors", t.id === tab ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
           >
             {t.label}
             {t.id === "health" && attention > 0 && <span className="ml-1.5 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-xs text-amber-200">{attention}</span>}
