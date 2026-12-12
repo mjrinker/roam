@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""
+r"""
 Re-encodes MPEG-4 Part 2 ("mp4v", the DivX/Xvid kind) videos to H.264 + AAC, working on a folder on this computer (for example your Box
 Drive folder). Chrome, Edge and Firefox can't decode MPEG-4 Part 2, so in Roam such a video plays sound with no picture. Roam itself is
 not touched: once the new files are in your storage, scan the library and Roam picks them up.
@@ -31,6 +31,10 @@ Options:
     --crf N            x264 quality (default 23; lower = better and bigger)
     --preset NAME      x264 preset (default medium; slower = smaller, much slower to encode)
     --tmp DIR          scratch folder (needs room for one encode; default: the system's temp folder)
+    --name FILE_NAME   only this file, found by name anywhere under the folder; repeat for more (all parts of a split version
+                       together, as they become one file). Nothing else is read. See reencode_mp4v_movies.bat for Windows.
+
+Works on Windows too (with Python and ffmpeg installed there): py scripts\reencode_mp4v.py "B:\Box\Movies" --dry-run
 """
 from __future__ import annotations
 
@@ -157,13 +161,18 @@ class Job:
         return f"{first.parent.name}/{first.name}{more}"
 
 
-def find_jobs(root: Path, only: str | None) -> tuple[list[Job], list[str]]:
+def find_jobs(root: Path, only: str | None, names: set[str] | None = None) -> tuple[list[Job], list[str]]:
     jobs: list[Job] = []
     notes: list[str] = []
     versions: dict[tuple[Path, str, str], list[tuple[Path, Name, dict]]] = {}
+    seen: set[str] = set()
     for path in sorted(root.rglob("*")):
         if not path.is_file() or path.suffix.lower() not in VIDEO_EXTENSIONS or is_variant(path):
             continue
+        if names is not None:
+            if path.name.lower() not in names:
+                continue  # only the files asked for (and nothing is read from the rest)
+            seen.add(path.name.lower())
         if ".old." in path.name.lower() or path.stem.lower().endswith(".old"):
             continue  # an original already set aside
         info = probe(path)
@@ -217,6 +226,8 @@ def find_jobs(root: Path, only: str | None) -> tuple[list[Job], list[str]]:
             continue
         duration = sum(i["duration"] for _, _, i in files)
         jobs.append(Job("version", folder, [p for p, _, _ in files], output_name, renames, files[0][2], duration))
+    for missing in sorted((names or set()) - seen):
+        notes.append(f"{missing!r} wasn't found under {root}")
     jobs.sort(key=lambda j: (j.kind, str(j.inputs[0])))
     return jobs, notes
 
@@ -234,7 +245,8 @@ def encode(job: Job, out: Path, workdir: Path, crf: int, preset: str) -> None:
         input_args = ["-i", str(job.inputs[0])]
     else:
         listing = workdir / "parts.txt"
-        listing.write_text("".join("file '" + str(p).replace("'", "'\\''") + "'\n" for p in job.inputs), encoding="utf-8")
+        # Forward slashes: ffmpeg reads this list the same way on Windows ("B:/Box/...") as anywhere else.
+        listing.write_text("".join("file '" + p.resolve().as_posix().replace("'", "'\\''") + "'\n" for p in job.inputs), encoding="utf-8")
         input_args = ["-f", "concat", "-safe", "0", "-i", str(listing)]
     audio = (job.info or {}).get("audio") or {}
     channels = min(int(audio.get("channels") or 2), 6)
@@ -297,6 +309,7 @@ def main() -> int:
     ap.add_argument("--crf", type=int, default=23)
     ap.add_argument("--preset", default="medium")
     ap.add_argument("--tmp", type=Path, default=Path(tempfile.gettempdir()))
+    ap.add_argument("--name", action="append", metavar="FILE_NAME", help="only this file (by name, anywhere under the folder); repeat for more. Give every part of a split version together.")
     a = ap.parse_args()
     for tool in ("ffmpeg", "ffprobe"):
         if not shutil.which(tool):
@@ -310,7 +323,7 @@ def main() -> int:
         return 2
 
     print(f"Looking for MPEG-4 Part 2 videos under {a.folder} ...")
-    jobs, notes = find_jobs(a.folder, a.only)
+    jobs, notes = find_jobs(a.folder, a.only, {n.lower() for n in a.name} if a.name else None)
     for n in notes:
         print(f"[note] {n}")
     if a.limit is not None:
