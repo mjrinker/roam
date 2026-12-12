@@ -146,12 +146,18 @@ Movies and episodes with chapters show them in three places: as marks on the pla
 Chapters come from two places:
 
 - **Inside the file.** MP4, M4V and MOV files made by HandBrake, MakeMKV-then-remux, ffmpeg and similar carry chapters; Roam reads them during the scan (and reads the library you already have a little at a time on each scan, or all at once with `npx tsx --env-file=.env.local scripts/backfill-chapters.ts`). Chapters named only "Chapter 1", "Chapter 2" are shown as such.
-- **A chapter file beside the video**, named like it with `.chapters` and an extension: `The Matrix (1999).chapters.xml`. It is used instead of what is in the video, and removing it goes back to the video's own. Three formats, all plain text:
+- **A chapter file beside the video.** It is used instead of what is in the video, and removing it goes back to the video's own. The formats, all plain text:
   - `.chapters.xml`: Matroska chapter XML (what MKVToolNix exports and `mkvextract chapters` writes).
-  - `.chapters.txt`: either the OGM simple format (`CHAPTER01=00:00:00.000` and `CHAPTER01NAME=Opening`, as `mkvmerge` reads) or one chapter per line, a time then a title (`0:00 Opening`, `1:02:30 The chase`).
+  - `.chapters.txt`: the OGM simple format (`CHAPTER01=00:00:00.000` and `CHAPTER01NAME=Opening`, as `mkvmerge` reads); one chapter per line, a time then a title (`0:00 Opening`, `1:02:30 The chase`); FFmetadata; or **only the chapters' names**, one per line (at least two), which name the chapters inside the video in order and keep their times.
   - `.chapters.vtt`: WebVTT, each cue's start the chapter's time and its text the title.
+  - `metadata.txt` / `ffmetadata.txt`: FFmetadata, what `ffmpeg -i Movie.mkv -f ffmetadata metadata.txt` writes (`;FFMETADATA1`, then `[CHAPTER]` sections with `TIMEBASE`, `START` and `title=`).
 
-  A chapter file belongs to the one video file it is named after, with times from that file's start: a movie in parts gets one per part (`Movie - pt1.chapters.txt`), and each resolution version its own. It is found on the next scan of the library, or Resync on the movie. There is no online source of chapter times that Roam can use (TMDB has none).
+  Which file a video uses, most specific first:
+  1. **Named for the video file itself**, `Movie (2020) - pt1.chapters.txt` for `Movie (2020) - pt1.mp4`: its times run from that file's start.
+  2. **Named for the start of the video's name**, the longest that fits: `Movie (2020) {edition-Extended}.chapters.txt` covers every version and part of that edition, and `Movie (2020).metadata.txt` every video of the movie that nothing longer covers. Its times run from the start of the whole movie, across its parts, so one file made before a movie was split still lines up.
+  3. **Named only** `chapters.txt`, `metadata.txt` or `ffmetadata.txt` (or `chapters.xml`, `chapters.vtt`), in a movie's own folder: the same, for every video there that 1 and 2 don't cover. Not in a season's folder, or a folder of several films, or the library's top folder.
+
+  Where one name has more than one file, the XML is used first, then WebVTT, then FFmetadata, then `.chapters.txt`. A file is found on the next scan of the library, or Resync on the movie. There is no online source of chapter times that Roam can use (TMDB has none).
 
 ### Skip intro, recap and credits
 

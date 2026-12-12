@@ -584,7 +584,7 @@ async function syncMovieGroup(
   provider: StorageProvider,
   libraryId: string,
   g: MovieGroup,
-  side: { listing: StorageEntry[]; variants: StorageEntry[]; sideFiles: boolean }
+  side: { listing: StorageEntry[]; variants: StorageEntry[]; sideFiles: boolean; ownFolder?: boolean }
 ): Promise<{ id: string; added: boolean }> {
   // An edition is part of what the movie is called, so two cuts of one film are told apart in the library.
   const displayName = g.edition ? `${g.name} (${g.edition})` : g.name;
@@ -603,8 +603,9 @@ async function syncMovieGroup(
   await upsertMediaSegments("title", title.id, videoFiles, movieVersionLabeler(g.files));
   await linkVariantFiles("title", [title.id], videoFiles, side.variants);
   if (side.sideFiles) {
-    // Chapter files beside the film ("Film (2020).chapters.xml"); a failure here never fails the film's own scan.
-    await syncChapterFiles(provider, side.listing).catch((err) => {
+    // Chapter files beside the film ("Film (2020).chapters.xml"; a plain "chapters.txt" only in the film's own folder, not one shared
+    // with other films); a failure here never fails the film's own scan.
+    await syncChapterFiles(provider, side.listing, { folderWide: side.ownFolder === true }).catch((err) => {
       if (err instanceof StorageReauthRequiredError) throw err;
       console.error(`chapter files for ${title.id}:`, err);
     });
@@ -719,7 +720,7 @@ export async function syncMovieFolder(
       provider,
       libraryId,
       { key, name, year, edition: e || null, tmdbId, imdbId, files: byEdition.get(e) ?? [], posterFolder: true },
-      { listing: children, variants, sideFiles: e === main }
+      { listing: children, variants, sideFiles: e === main, ownFolder: true }
     );
     if (e === main) mainResult = result;
   }
@@ -1083,8 +1084,8 @@ export async function syncShowFolder(
     // After stale-episode deletion (which cascades away a deleted episode's
     // variant links), so linking sees the season's final primary rows.
     await linkVariantFiles("episode", currentEpisodeIds, episodeFiles, variantFiles);
-    // Chapter files beside the episodes ("Show - S01E01.chapters.txt").
-    await syncChapterFiles(provider, seasonChildren).catch((err) => {
+    // Chapter files beside the episodes ("Show - S01E01.chapters.txt"); never a plain "chapters.txt", which no one episode owns.
+    await syncChapterFiles(provider, seasonChildren, { folderWide: false }).catch((err) => {
       if (err instanceof StorageReauthRequiredError) throw err;
       console.error(`chapter files for season ${season.id}:`, err);
     });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chapterFileVideoBase, isChapterFile, parseChapterFile, parseChapterText, parseClock, parseMatroskaXml, parseWebVtt } from "./parse";
+import { chapterFileKind, chapterFileVideoBase, isChapterFile, parseChapterFile, parseChapterNames, parseChapterText, parseClock, parseFfmetadata, parseMatroskaXml, parseWebVtt } from "./parse";
 
 describe("chapter file names", () => {
   it("knows a chapter file and the video it belongs to", () => {
@@ -10,6 +10,52 @@ describe("chapter file names", () => {
     expect(isChapterFile("Movie.mp4")).toBe(false);
     expect(chapterFileVideoBase("Movie - pt1.chapters.txt")).toBe("Movie - pt1");
     expect(chapterFileVideoBase("Movie.mp4")).toBeNull();
+  });
+  it("knows the folder's own chapter files and the (ff)metadata names, with or without a name in front", () => {
+    for (const name of ["chapters.txt", "Chapters.XML", "chapters.vtt", "metadata.txt", "ffmetadata.txt", "Movie (2020) {edition-Extended}.metadata.txt", "Movie.ffmetadata.txt"]) {
+      expect(isChapterFile(name), name).toBe(true);
+    }
+    expect(isChapterFile("notes.txt")).toBe(false);
+    expect(isChapterFile("mychapters.txt")).toBe(false);
+    expect(chapterFileVideoBase("chapters.txt")).toBe("");
+    expect(chapterFileVideoBase("Movie (2020).ffmetadata.txt")).toBe("Movie (2020)");
+    expect(chapterFileVideoBase("Movie (2020).metadata.txt")).toBe("Movie (2020)");
+    expect(chapterFileKind("Movie.ffmetadata.txt")).toBe("ffmetadata");
+    expect(chapterFileKind("metadata.txt")).toBe("ffmetadata");
+    expect(chapterFileKind("Movie.chapters.txt")).toBe("txt");
+    expect(chapterFileKind("chapters.xml")).toBe("xml");
+  });
+});
+
+describe("FFmetadata", () => {
+  const ff = ";FFMETADATA1\ntitle=The Movie\n\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=600000\ntitle=Opening \\= titles\n[CHAPTER]\nTIMEBASE=1/90000\nSTART=54000000\nEND=99000000\ntitle=The chase\n[CHAPTER]\nSTART=1200000\n[STREAM]\ntitle=not a chapter\n";
+  it("reads each chapter's start in its time base, and its title", () => {
+    expect(parseFfmetadata(ff)).toEqual([
+      { title: "Opening = titles", startSeconds: 0 },
+      { title: "The chase", startSeconds: 600 },
+      { title: "", startSeconds: 1200 },
+    ]);
+  });
+  it("is read from metadata.txt, ffmetadata.txt and a .chapters.txt that starts like one", () => {
+    for (const name of ["metadata.txt", "Movie.ffmetadata.txt", "chapters.txt", "Movie.chapters.txt"]) expect(parseChapterFile(name, ff), name).toHaveLength(3);
+  });
+  it("gives nothing without chapter sections", () => {
+    expect(parseFfmetadata(";FFMETADATA1\ntitle=Just tags\n")).toEqual([]);
+    expect(parseChapterFile("metadata.txt", "some notes about the movie")).toEqual([]);
+  });
+});
+
+describe("a chapters.txt of names only", () => {
+  it("lists the names in order, skipping blank and comment lines", () => {
+    expect(parseChapterNames("chapters.txt", "\uFEFFOpening\n\n# a note\nThe chase\r\n  Finale  \n")).toEqual(["Opening", "The chase", "Finale"]);
+  });
+  it("is not names when the file has times, is FFmetadata, or isn't a .chapters.txt", () => {
+    expect(parseChapterNames("chapters.txt", "0:00 Opening\n5:00 The chase")).toBeNull();
+    expect(parseChapterNames("chapters.txt", ";FFMETADATA1\n[CHAPTER]\nSTART=0\n")).toBeNull();
+    expect(parseChapterNames("metadata.txt", "Opening\nThe chase")).toBeNull();
+    expect(parseChapterNames("Movie.chapters.xml", "Opening")).toBeNull();
+    expect(parseChapterNames("chapters.txt", "\n# only a comment\n")).toBeNull();
+    expect(parseChapterNames("chapters.txt", "just one line")).toBeNull();
   });
 });
 
