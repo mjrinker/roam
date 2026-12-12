@@ -68,6 +68,16 @@ describe("Movies: Plex's naming and organizing article", () => {
   });
 });
 
+describe("A smaller copy made from a version", () => {
+  it("is labelled by its own resolution, the last in its name, not the version it was made from", () => {
+    const names = ["Onward (2020) - 480p - pt1.mp4", "Onward (2020) - 480p - pt2.mp4", "Onward (2020) - 480p - 144p.mp4", "Onward (2020) - 480p - 360p.mp4"];
+    const g = groupMovieVersions(names.map((n) => file(n)));
+    expect([...g.entries()].map(([label, files]) => [label, files.length])).toEqual([["144p", 1], ["360p", 1], ["480p", 2]]);
+    const mulan = groupMovieVersions(["Mulan (1998) - 480p.mp4", "Mulan (1998) - 480p - 240p.mp4"].map((n) => file(n)));
+    expect([...mulan.keys()]).toEqual(["240p", "480p"]);
+  });
+});
+
 describe("Multiple versions: Movie (Year) - ArbitraryText.ext", () => {
   it("the text can be anything useful, so different texts are different versions, never parts of one", () => {
     const g = groupMovieVersions([file("Pulp Fiction (1994) - 1080p.mkv"), file("Pulp Fiction (1994) - SD.m4v")]);

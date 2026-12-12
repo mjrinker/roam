@@ -456,7 +456,7 @@ export function groupEpisodeFiles<T extends { name: string }>(
 //   Movie (2020)/Movie (2020) - 1080p.mp4, Movie (2020) - 4K.mp4 (and "- 4K - pt1.mp4" when a version is split)
 //   Season 01/Show - s01e01 - 720p.mp4, Show - s01e01 - 1080p.mp4
 // Only a segment that STARTS with a resolution word counts as a version label ("1080p", "4K", "UHD", "720p BluRay"), so an episode's
-// title ("Show - s01e01 - Pilot") is never mistaken for one.
+// title ("Show - s01e01 - Pilot") is never mistaken for one. When a name has two ("Movie (2020) - 480p - 144p.mp4"), the last is the label.
 
 const VERSION_LABEL_RE = /^(?:\d{3,4}p|[248]k|uhd|fhd|qhd|hd|sd)(?:\s+\S.*)?$/i;
 
@@ -466,8 +466,9 @@ export function splitVersionLabel(fileName: string): { label: string; rest: stri
   const ext = dot > 0 ? fileName.slice(dot) : "";
   const base = dot > 0 ? fileName.slice(0, dot) : fileName;
   const parts = base.split(/\s+-\s+/);
-  // Never the first segment: that is the title itself.
-  for (let i = 1; i < parts.length; i++) {
+  // Never the first segment: that is the title itself. With several, the last is this file's own: a smaller copy made from a version
+  // keeps that version's label before its own ("Movie (2020) - 480p - 144p.mp4" is the 144p made from the 480p).
+  for (let i = parts.length - 1; i >= 1; i--) {
     if (VERSION_LABEL_RE.test(parts[i].trim())) {
       const rest = parts.filter((_, j) => j !== i).join(" - ");
       return { label: parts[i].trim().toLowerCase().replace(/\s+/g, " "), rest: rest + ext };
