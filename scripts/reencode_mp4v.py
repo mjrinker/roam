@@ -28,7 +28,7 @@ Options:
     --dry-run          say what would be done, change nothing
     --only movies|extras
     --limit N          stop after N videos (an extra, or one movie version with all its parts)
-    --crf N            x264 quality (default 23; lower = better and bigger)
+    --crf N            x264 quality (default 20, as the original conversions used; lower = better and bigger)
     --preset NAME      x264 preset (default medium; slower = smaller, much slower to encode)
     --tmp DIR          scratch folder (needs room for one encode; default: the system's temp folder)
     --name FILE_NAME   only this file, found by name anywhere under the folder; repeat for more (all parts of a split version
@@ -319,7 +319,7 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--only", choices=["movies", "extras"])
     ap.add_argument("--limit", type=int)
-    ap.add_argument("--crf", type=int, default=23)
+    ap.add_argument("--crf", type=int, default=20)
     ap.add_argument("--preset", default="medium")
     ap.add_argument("--tmp", type=Path, default=Path(tempfile.gettempdir()))
     ap.add_argument("--in", dest="within", action="append", metavar="FOLDER", help='only look in the subfolders of FOLDER with this name (wildcards allowed, e.g. "Mulan (1998)*"); repeat for more. Much quicker than searching every movie.')
