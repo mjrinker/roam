@@ -64,7 +64,10 @@ export function parseExtraFileName(fileName: string): ParsedExtraFile {
   let part: number | null = null;
   let retired = false;
   const labels: string[] = [];
+  // "<name>.old.mp4": an original set aside beside its replacement (see scripts/convert-extras-box.ts, scripts/reencode_mp4v.py), also
+  // for a file in an extras folder, which has no type suffix to carry the "old".
   const typed = SUFFIX_RE.exec(base);
+  if (!typed && /\.old$/i.test(base)) return { category: null, name: base.slice(0, -4), part: null, retired: true };
   if (typed) {
     core = typed[1];
     category = SUFFIX_CATEGORY[typed[2].toLowerCase()];

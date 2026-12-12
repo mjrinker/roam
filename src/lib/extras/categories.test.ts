@@ -67,6 +67,8 @@ describe("Plex extras naming", () => {
     expect(parseExtraFileName("Making Of-featurette - pt2.mp4")).toEqual({ category: "featurettes", name: "Making Of", part: 2, retired: false });
     expect(parseExtraFileName("Making Of - pt2-featurette.mp4")).toEqual({ category: "featurettes", name: "Making Of", part: 2, retired: false });
     expect(parseExtraFileName("Making Of - Part 3.mp4")).toEqual({ category: null, name: "Making Of", part: 3, retired: false }); // in a "Featurettes" folder
+    // An original set aside beside its replacement, in an extras folder (no type suffix to carry the "old").
+    expect(parseExtraFileName("Making Onward.old.mp4")).toEqual({ category: null, name: "Making Onward", part: null, retired: true });
     expect(parseExtraFileName("Making Of.mp4")).toEqual({ category: null, name: "Making Of", part: null, retired: false });
     expect(parseExtraFileName("Part 2.mp4")).toEqual({ category: null, name: "Part 2", part: null, retired: false }); // nothing but a marker: that is its name
     expect(parseExtraFileName("Teaser-trailer - 240p.mov")).toMatchObject({ name: "Teaser (240p)", part: null });
