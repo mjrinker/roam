@@ -4,7 +4,10 @@
  *   1. downloads it and encodes "<name>.mp4" (H.264 at the original size, AAC stereo, fast-start) beside it;
  *   2. adds the new file to Roam as the extra (probed, so it shows at once - no rescan);
  *   3. renames the original to "<name>.old.<ext>" (two dots, so it is no longer taken for an extra) and drops its record.
- * Safe to re-run: an extra whose ".mp4" already exists in the folder is skipped.
+ * An original that is already "<name>.mp4" (an MPEG-4 Part 2 "mp4v" video, which Chrome, Edge and Firefox show no picture for) is
+ * renamed to "<name>.old.mp4" once its encode has worked, and the new file takes its name.
+ * Safe to re-run: an extra whose ".mp4" already exists in the folder (beside a non-.mp4 original) is skipped. An extra in several
+ * parts is left alone (reported).
  *
  *   npx tsx --env-file=.env.local scripts/convert-extras-box.ts --dry-run
  *   npx tsx --env-file=.env.local scripts/convert-extras-box.ts
@@ -94,9 +97,18 @@ async function findTargets(): Promise<{ targets: Target[]; skipped: string[] }> 
     .innerJoin(libraries, eq(titles.libraryId, libraries.id))
     .innerJoin(mediaFiles, and(eq(mediaFiles.ownerKind, "extra"), eq(mediaFiles.ownerId, titleExtras.id)))
     .where(titleFilter ? eq(titles.id, titleFilter) : undefined);
-  const bad = rows.filter((r) => r.probeStatus === "ok" && !isBrowserPlayableMedia(r.videoCodec, r.audioCodec));
+  const partsOf = new Map<string, number>();
+  for (const r of rows) partsOf.set(r.extraId, (partsOf.get(r.extraId) ?? 0) + 1);
   const targets: Target[] = [];
   const skipped: string[] = [];
+  const bad = rows.filter((r) => {
+    if (r.probeStatus !== "ok" || isBrowserPlayableMedia(r.videoCodec, r.audioCodec)) return false;
+    if ((partsOf.get(r.extraId) ?? 0) > 1) {
+      skipped.push(`${r.movie}: "${r.name}" is in several parts (not handled)`);
+      return false;
+    }
+    return true;
+  });
   // Where each file lives: the movie's folder, or one of its type-named subfolders.
   const parents = new Map<string, Map<string, string>>();
   for (const r of bad) {
@@ -126,9 +138,13 @@ async function convert(ffmpeg: string, t: Target) {
   const base = t.filename.replace(/\.[^.]+$/, "");
   const ext = t.filename.slice(base.length);
   const outName = `${base}.mp4`;
+  const oldName = `${base}.old${ext}`;
+  // Already an .mp4 (MPEG-4 Part 2 video): the new file takes its name, and it steps aside first.
+  const sameName = outName.toLowerCase() === t.filename.toLowerCase();
   const provider = createBoxProviderForServer(t.serverId);
   const present = new Set((await provider.listFolder(t.folderId)).filter((e) => e.kind === "file").map((e) => e.name.toLowerCase()));
-  if (present.has(outName.toLowerCase())) throw new Error(`"${outName}" is already in the folder`);
+  if (!sameName && present.has(outName.toLowerCase())) throw new Error(`"${outName}" is already in the folder`);
+  if (present.has(oldName.toLowerCase())) throw new Error(`"${oldName}" is already in the folder`);
 
   const dir = join(workRoot, randomUUID());
   await mkdir(dir, { recursive: true });
@@ -141,9 +157,20 @@ async function convert(ffmpeg: string, t: Target) {
     console.log("   encoding ...");
     await encode(ffmpeg, input, output);
     const size = (await stat(output)).size;
+    if (sameName) {
+      console.log(`   renaming the original to "${oldName}" ...`);
+      await renameBoxEntry(t.serverId, "file", t.boxFileId, oldName);
+    }
     console.log(`   uploading "${outName}" (${Math.round(size / 1024 ** 2)} MB) ...`);
-    const uploaded = await uploadFile({ getToken: tokenProvider(t.serverId), folderId: t.folderId, name: outName, filePath: output });
-    if ("conflictId" in uploaded) throw new Error(`"${outName}" is already in Box`);
+    let uploaded: Awaited<ReturnType<typeof uploadFile>>;
+    try {
+      uploaded = await uploadFile({ getToken: tokenProvider(t.serverId), folderId: t.folderId, name: outName, filePath: output });
+      if ("conflictId" in uploaded) throw new Error(`"${outName}" is already in Box`);
+    } catch (err) {
+      // The upload failed: the original gets its name back, so the extra is as it was (run again to retry).
+      if (sameName) await renameBoxEntry(t.serverId, "file", t.boxFileId, t.filename).catch(() => console.warn(`   couldn't rename "${oldName}" back`));
+      throw err;
+    }
 
     // Roam: the new file becomes the extra (probed now, so it shows at once), then the original steps aside.
     const entry = { id: uploaded.id, name: uploaded.name, kind: "file", sizeBytes: uploaded.size } as StorageEntry;
@@ -156,7 +183,7 @@ async function convert(ffmpeg: string, t: Target) {
     const errors: string[] = [];
     if (row) await probeFiles(provider, [row.file], Date.now() + 120_000, errors);
     if (errors.length) console.warn(`   probe: ${errors.join("; ")} (a scan will retry)`);
-    await renameBoxEntry(t.serverId, "file", t.boxFileId, `${base}.old${ext}`);
+    if (!sameName) await renameBoxEntry(t.serverId, "file", t.boxFileId, oldName);
     await db.delete(mediaFiles).where(and(eq(mediaFiles.ownerKind, "extra"), inArray(mediaFiles.ownerId, [t.extraId])));
     await db.delete(titleExtras).where(eq(titleExtras.id, t.extraId));
   } finally {
@@ -174,7 +201,8 @@ async function main() {
   for (const t of targets.slice(0, Number.isFinite(limit) ? limit : undefined)) {
     const label = `${t.movie}: ${t.filename}`;
     if (dryRun) {
-      console.log(`[would] ${label} -> ${t.filename.replace(/\.[^.]+$/, "")}.mp4`);
+      const base = t.filename.replace(/\.[^.]+$/, "");
+      console.log(`[would] ${label} -> ${base}.mp4 (the original kept as "${base}.old${t.filename.slice(base.length)}")`);
       continue;
     }
     try {
