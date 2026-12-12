@@ -26,8 +26,11 @@
  *   --video-codec hev1   only films/episodes whose original is in this video codec (the fourcc Roam recorded, e.g. hev1: HEVC that
  *                        iOS can't play). The lower versions are H.264, which plays everywhere.
  *   --h264-copy          instead of the lower rungs, make ONE H.264 copy at the original's own resolution ("<name> - 720p.mp4") and
- *                        rename the original to "<name> - 720p HEVC.mp4" (use with --video-codec). The lower rungs are left to a
- *                        normal run, which then works from the H.264 copy. Needs the original's height to be a ladder rung.
+ *                        rename the original to "<name> - 720p HEVC.mp4" (use with --video-codec; "MPEG-4" for mp4v). An original
+ *                        already named "- 720p" is renamed too, first, so the two never share a label. The lower rungs are left to
+ *                        a normal run, which then works from the H.264 copy. Needs the original's height to be a ladder rung.
+ *                        E.g. MPEG-4 Part 2 originals, which Chrome, Edge and Firefox show no picture for:
+ *                          npx tsx --env-file=.env.local scripts/make-versions-box.ts --video-codec mp4v --h264-copy --dry-run
  *   --skip-file <text>   leave out any part whose file name contains this text (a stray whole-film copy filed as a part); it stays as it is
  *   --rungs 720,480      only these rungs (default: the whole ladder below the original)
  *   --limit <n>          stop after n films/episodes
@@ -317,6 +320,8 @@ type Plan = {
   missing: number[];
   renames: { part: Part; to: string }[];
   note: string | null;
+  /** The original already had the label its copy is to have: it is renamed before the copy is made, not after. */
+  renameFirst: boolean;
 };
 
 const mainName = (p: Pick<Plan, "baseName">, rung: number) => withVersionLabel(p.baseName, rungLabel(rung));
@@ -338,7 +343,10 @@ async function plan(g: Group): Promise<Plan | { skip: string } | null> {
   if (!sized.width || !sized.height) return { skip: "its picture size isn't known" };
   const parsed = splitVersionLabel(first.filename);
   const ownLabel = originalLabel(sized.width, sized.height);
-  const srcLabel = parsed.label || (h264Copy ? `${ownLabel} HEVC` : ownLabel);
+  // Making an H.264 copy at the original's own resolution, the original's version is named for its codec ("720p HEVC", "480p MPEG-4"),
+  // also when its name already says "480p": the copy takes that plain label, and the two must never share one (they'd play as parts).
+  const relabel = h264Copy && parsed.label === ownLabel.toLowerCase();
+  const srcLabel = relabel ? `${ownLabel} ${codecWord()}` : parsed.label || (h264Copy ? `${ownLabel} ${codecWord()}` : ownLabel);
   const baseName = withoutSplitMarker(parsed.rest);
   const names = await namesIn(g.serverId, g.folderId);
   const ownRung = Number.parseInt(ownLabel, 10);
@@ -351,16 +359,40 @@ async function plan(g: Group): Promise<Plan | { skip: string } | null> {
   });
   const renames: Plan["renames"] = [];
   const notes: string[] = [];
-  if (!parsed.label && !skipRename) {
+  if ((!parsed.label || relabel) && !skipRename) {
     for (const part of g.parts) {
-      const to = withVersionLabel(part.filename, srcLabel);
+      const to = relabel ? replaceVersionLabel(part.filename, srcLabel) : withVersionLabel(part.filename, srcLabel);
       if (names.has(to.toLowerCase())) notes.push(`can't rename "${part.filename}" to "${to}": that name is already there`);
       else renames.push({ part, to });
     }
   }
   const note = notes.length ? notes.join("; ") : null;
   if (missing.length === 0 && renames.length === 0) return note ? { skip: note } : null;
-  return { g, srcLabel, baseName, missing, renames, note };
+  return { g, srcLabel, baseName, missing, renames, note, renameFirst: relabel };
+}
+
+/** The word for the original's video codec in its new version label. */
+function codecWord(): string {
+  const c = codecFilter ?? "";
+  if (c === "hev1" || c === "hvc1") return "HEVC";
+  if (c === "mp4v") return "MPEG-4";
+  return c.toUpperCase() || "HEVC";
+}
+
+/** A file name with its resolution label (the last, as splitVersionLabel reads it) swapped for another; one without gets it added. */
+function replaceVersionLabel(fileName: string, label: string): string {
+  const current = splitVersionLabel(fileName).label;
+  if (!current) return withVersionLabel(fileName, label);
+  const dot = fileName.lastIndexOf(".");
+  const ext = dot > 0 ? fileName.slice(dot) : "";
+  const parts = (dot > 0 ? fileName.slice(0, dot) : fileName).split(/(\s+-\s+)/);
+  for (let i = parts.length - 1; i >= 2; i -= 2) {
+    if (parts[i].trim().toLowerCase().replace(/\s+/g, " ") === current) {
+      parts[i] = label;
+      return parts.join("") + ext;
+    }
+  }
+  return fileName;
 }
 
 async function makeRungs(ffmpeg: string, p: Plan) {
@@ -478,7 +510,8 @@ async function renameOriginal(p: Plan) {
     names.add(to.toLowerCase());
     await db.update(mediaFiles).set({ filename: to, versionLabel: p.srcLabel.toLowerCase() }).where(and(eq(mediaFiles.boxFileId, part.boxFileId), isNull(mediaFiles.variantOfMediaFileId)));
     for (const v of part.variants) {
-      const copyTo = variantFileName(withVersionLabel(stripVariantSuffix(v.filename), p.srcLabel));
+      // A relabelled original's copy is named after the original's new name ("<name> - 480p MPEG-4 - pt1.aac.mp4").
+      const copyTo = p.renameFirst ? variantFileName(to) : variantFileName(withVersionLabel(stripVariantSuffix(v.filename), p.srcLabel));
       if (copyTo === v.filename) continue;
       if (names.has(copyTo.toLowerCase())) {
         console.warn(`   its browser-friendly copy can't be renamed to "${copyTo}": that name is taken`);
@@ -534,8 +567,11 @@ async function main() {
     try {
       console.log(`[work] ${g.label} (${p.srcLabel}): ${what}`);
       const started = Date.now();
+      // A relabelled original is renamed first, so its new copy never shares its label, even for a moment (a rerun then finds the
+      // renamed original and still makes the copy).
+      if (p.renameFirst) await renameOriginal(p);
       if (p.missing.length) await makeRungs(ffmpeg, p);
-      await renameOriginal(p);
+      if (!p.renameFirst) await renameOriginal(p);
       c.rungs += p.missing.length;
       c.renamed += p.renames.length;
       c.done++;
