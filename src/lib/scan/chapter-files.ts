@@ -4,11 +4,15 @@
  * file hands the video back to its own chapters.
  *
  * Which file a video uses, most specific first:
- * 1. One named for the video itself ("Movie (2020) - pt1.chapters.txt" for "Movie (2020) - pt1.mp4"): its times are that file's own.
- * 2. One named for the start of the video's name, the longest that fits ("Movie (2020) {edition-Extended}.chapters.txt" for every
- *    version and part of that edition, before "Movie (2020).chapters.txt"): its times are the whole movie's, across its parts.
- * 3. In a movie's folder, one named only "chapters.txt", "metadata.txt" or "ffmetadata.txt" (and the like): the same, for every video
- *    there that 1 and 2 don't cover.
+ * 1. One named for the video file itself ("Movie (2020) - pt1.chapters.txt" for "Movie (2020) - pt1.mp4"): its times are that file's own.
+ * 2. One named for the video without its part marker ("Movie (2020) {edition-Extended}.chapters.txt" for "Movie (2020)
+ *    {edition-Extended} - pt1.mp4" and "- pt2.mp4"), then without its resolution label as well (the same file also covers "Movie (2020)
+ *    {edition-Extended} - 480p - pt1.mp4"): its times are the whole movie's, across its parts. Nothing else of the name may differ, so
+ *    "Movie (2020).chapters.txt" never covers the Extended edition, a different cut whose times would be wrong.
+ * 3. Episodes (in a season's folder): one whose name has the video's episode marker as the video's name writes it ("S01E03.chapters.txt"),
+ *    optionally with more of the video's name around it ("Show - S01E03 - Pilot.chapters.txt"); the longest that fits wins. The same as 2.
+ * 4. In a movie's own folder, one named only "chapters.txt", "metadata.txt" or "ffmetadata.txt" (and the like): the same as 2, for every
+ *    video there that nothing above covers.
  *
  * A file whose times cover a whole movie is stored on the movie's first part, with the other parts' chapters emptied, which puts the
  * times on the playback clock as they are (lib/chapters/rows). A .chapters.txt of names only names the chapters inside the video(s), in
@@ -19,7 +23,7 @@ import { db } from "@/lib/db/client";
 import { mediaFiles } from "@/lib/db/schema";
 import { chapterFileKind, chapterFileVideoBase, isChapterFile, parseChapterFile, parseChapterNames } from "@/lib/chapters/parse";
 import { cleanChapters, type Chapter } from "@/lib/chapters/chapters";
-import { isBrowserFriendlyVariant, isExtraFile, isVideoFile } from "@/lib/scan/conventions";
+import { episodeMarkerText, isBrowserFriendlyVariant, isExtraFile, isVideoFile, splitVersionLabel, withoutSplitMarker } from "@/lib/scan/conventions";
 import { probeMp4 } from "@/lib/scan/mp4-duration";
 import { StorageReauthRequiredError } from "@/lib/storage/reauth";
 import type { StorageEntry, StorageProvider } from "@/lib/storage/provider";
@@ -32,8 +36,8 @@ const FORMAT_RANK: Record<string, number> = { xml: 0, vtt: 1, ffmetadata: 2, txt
 const baseName = (fileName: string) => fileName.replace(/\.[^.]+$/, "").toLowerCase();
 
 /**
- * How a chapter file covers a video: "file" when it is named for exactly that video (its times are the video file's own), "playback"
- * when it covers it by the start of its name or for the whole folder (its times are the whole movie's, across parts).
+ * How a chapter file covers a video: "file" when it is named for exactly that video file (its times are the file's own), "playback"
+ * otherwise (its times are the whole movie's or episode's, across its parts).
  */
 export type ChapterFileScope = "file" | "playback";
 
@@ -43,18 +47,25 @@ export interface ChapterFileMatch {
   scope: ChapterFileScope | null;
 }
 
-/** True when `prefix` is the start of `name` up to a break in it (" - 1080p", " {edition-...}", " (2020)", " [..]"), or all of it. */
-function coversName(prefix: string, name: string): boolean {
-  if (!name.startsWith(prefix)) return false;
-  const rest = name.slice(prefix.length);
-  return rest === "" || /^\s*[-{[(.]/.test(rest) || /^\s+-/.test(rest);
+/** True when `piece` occurs in `text` with no letter or digit right before or after it. */
+function hasWhole(text: string, piece: string): boolean {
+  for (let at = text.indexOf(piece); at !== -1; at = text.indexOf(piece, at + 1)) {
+    const before = text[at - 1];
+    const after = text[at + piece.length];
+    if ((!before || !/[\p{L}\p{N}]/u.test(before)) && (!after || !/[\p{L}\p{N}]/u.test(after))) return true;
+  }
+  return false;
 }
 
 /**
  * Which chapter file (if any) each video in a folder listing uses, and how. `folderWide` lets a file named only "chapters.txt" (and the
- * like) cover the folder's videos: right for a movie's folder, not for a season's, where every video is a different episode.
+ * like) cover the folder's videos: right for a movie's own folder, not where other films or episodes sit. `episodes` matches files by the
+ * videos' episode markers, for a season's folder.
  */
-export function matchChapterFiles(children: StorageEntry[], { folderWide = false }: { folderWide?: boolean } = {}): ChapterFileMatch[] {
+export function matchChapterFiles(
+  children: StorageEntry[],
+  { folderWide = false, episodes = false }: { folderWide?: boolean; episodes?: boolean } = {}
+): ChapterFileMatch[] {
   const files = children.filter((c) => c.kind === "file");
   const chapterFiles = files
     .filter((f) => isChapterFile(f.name))
@@ -63,13 +74,26 @@ export function matchChapterFiles(children: StorageEntry[], { folderWide = false
     .filter((f) => isVideoFile(f.name) && !isExtraFile(f.name) && !isBrowserFriendlyVariant(f.name))
     .map((file) => {
       const name = baseName(file.name);
+      const withoutPart = baseName(withoutSplitMarker(file.name));
+      const withoutLabel = baseName(splitVersionLabel(withoutSplitMarker(file.name)).rest);
+      const marker = episodes ? episodeMarkerText(file.name)?.toLowerCase() : undefined;
+      // How well a chapter file fits this video (lower is better), or null when it doesn't cover it.
+      const fit = (prefix: string): number | null => {
+        if (prefix === name) return 0;
+        if (prefix === withoutPart) return 1;
+        if (prefix === withoutLabel) return 2;
+        if (marker && hasWhole(prefix, marker) && (withoutLabel.includes(prefix) || withoutPart.includes(prefix))) return 3;
+        if (prefix === "" && folderWide) return 4;
+        return null;
+      };
       const candidates = chapterFiles
-        .filter((c) => (c.prefix === "" ? folderWide : coversName(c.prefix, name)))
-        // Exact name first, then the longest name in front, then the folder's own file; then the better format, then by name.
-        .sort((a, b) => Number(b.prefix === name) - Number(a.prefix === name) || b.prefix.length - a.prefix.length || a.rank - b.rank || a.entry.name.localeCompare(b.entry.name));
+        .map((c) => ({ ...c, fit: fit(c.prefix) }))
+        .filter((c): c is typeof c & { fit: number } => c.fit !== null)
+        // Best fit first; among episode markers the longest name; then the better format, then by name.
+        .sort((a, b) => a.fit - b.fit || b.prefix.length - a.prefix.length || a.rank - b.rank || a.entry.name.localeCompare(b.entry.name));
       const best = candidates[0];
       if (!best) return { file, chapterFile: null, scope: null };
-      return { file, chapterFile: best.entry, scope: best.prefix === name ? "file" : "playback" };
+      return { file, chapterFile: best.entry, scope: best.fit === 0 ? "file" : "playback" };
     });
 }
 
@@ -90,7 +114,7 @@ type Parsed = { chapters: Chapter[] } | { names: string[] } | null;
 export async function syncChapterFiles(
   provider: Pick<StorageProvider, "fetchByteRange">,
   children: StorageEntry[],
-  options: { folderWide?: boolean } = {}
+  options: { folderWide?: boolean; episodes?: boolean } = {}
 ): Promise<void> {
   const matches = matchChapterFiles(children, options);
   if (matches.length === 0) return;

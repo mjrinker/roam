@@ -90,6 +90,40 @@ describe("which chapter file a video uses", () => {
     expect(uses(matchChapterFiles(loose, { folderWide: true }), "b")).toEqual(["o", "file"]);
     expect(uses(matchChapterFiles(loose), "a")).toEqual([null, null]);
   });
+  it("never lets one cut's file cover another edition's videos", () => {
+    const m = matchChapterFiles([entry("ext", "Movie (2020) {edition-Extended} - pt1.mp4"), entry("th", "Movie (2020) - pt1.mp4"), entry("all", "Movie (2020).chapters.txt")], { folderWide: true });
+    expect(uses(m, "th")).toEqual(["all", "playback"]);
+    expect(uses(m, "ext")).toEqual([null, null]);
+  });
+  it("matches episodes by their marker as the file writes it, with or without more of the name", () => {
+    const season = [
+      entry("e1", "Show - S01E01 - Pilot.mp4"),
+      entry("e2a", "Show - S01E02 - The Job - pt1.mp4"),
+      entry("e2b", "Show - S01E02 - The Job - pt2.mp4"),
+      entry("e3", "Show - S01E03 - 720p.mp4"),
+      entry("e10", "Show - S01E10.mp4"),
+      entry("e56", "Show - S01E05-E06 - Two Parter.mp4"),
+      entry("c1", "S01E01.chapters.txt"),
+      entry("c1long", "Show - S01E01 - Pilot.metadata.txt"),
+      entry("c2", "s01e02.chapters.xml"),
+      entry("c3", "S01E03 - wrong title.chapters.txt"),
+      entry("c5", "S01E05.chapters.txt"),
+      entry("c56", "S01E05-E06.chapters.txt"),
+      entry("folder", "chapters.txt"),
+    ];
+    const m = matchChapterFiles(season, { episodes: true });
+    expect(uses(m, "e1")).toEqual(["c1long", "file"]); // the video's exact name wins
+    expect(uses(m, "e2a")).toEqual(["c2", "playback"]);
+    expect(uses(m, "e2b")).toEqual(["c2", "playback"]);
+    expect(uses(m, "e3")).toEqual([null, null]); // more name than the marker, and it isn't this video's
+    expect(uses(m, "e10")).toEqual([null, null]); // "S01E01" is not "S01E10", and no plain chapters.txt in a season
+    expect(uses(m, "e56")).toEqual(["c56", "playback"]);
+    expect(uses(matchChapterFiles([entry("x", "Show 1x03.mp4"), entry("c", "1x03.chapters.txt"), entry("d", "S01E03.chapters.txt")], { episodes: true }), "x")).toEqual(["c", "playback"]);
+    expect(uses(matchChapterFiles([entry("e", "Show - S01E01 - Pilot.mp4"), entry("short", "S01E01.chapters.txt"), entry("long", "S01E01 - Pilot.chapters.txt")], { episodes: true }), "e")).toEqual(["long", "playback"]);
+    // Only in a season's folder.
+    expect(uses(matchChapterFiles(season), "e1")).toEqual(["c1long", "file"]);
+    expect(uses(matchChapterFiles([entry("e1", "Show - S01E01 - Pilot.mp4"), entry("c1", "S01E01.chapters.txt")]), "e1")).toEqual([null, null]);
+  });
   it("needs a break in the name after the part in front", () => {
     const m = matchChapterFiles([entry("v", "Movie 2 (2022).mp4"), entry("c", "Movie.chapters.txt")]);
     expect(uses(m, "v")).toEqual([null, null]);

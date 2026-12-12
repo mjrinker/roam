@@ -1084,8 +1084,9 @@ export async function syncShowFolder(
     // After stale-episode deletion (which cascades away a deleted episode's
     // variant links), so linking sees the season's final primary rows.
     await linkVariantFiles("episode", currentEpisodeIds, episodeFiles, variantFiles);
-    // Chapter files beside the episodes ("Show - S01E01.chapters.txt"); never a plain "chapters.txt", which no one episode owns.
-    await syncChapterFiles(provider, seasonChildren, { folderWide: false }).catch((err) => {
+    // Chapter files beside the episodes ("S01E01.chapters.txt", "Show - S01E01 - Pilot.chapters.txt"); never a plain "chapters.txt",
+    // which no one episode owns.
+    await syncChapterFiles(provider, seasonChildren, { folderWide: false, episodes: true }).catch((err) => {
       if (err instanceof StorageReauthRequiredError) throw err;
       console.error(`chapter files for season ${season.id}:`, err);
     });

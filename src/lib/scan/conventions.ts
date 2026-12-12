@@ -305,6 +305,21 @@ export function parseEpisodeFileName(fileName: string): ParsedEpisodeFile | null
 }
 
 /**
+ * The episode marker exactly as the file name writes it: "Show - S01E03 - Pilot.mp4" -> "S01E03", "s01e05-e06 - Two.mp4" -> "s01e05-e06",
+ * "Show 1x03.mp4" -> "1x03"; null when the name has none. A continuation that isn't a real range is left off, as parseEpisodeFileName does.
+ */
+export function episodeMarkerText(fileName: string): string | null {
+  const base = splitVersionLabel(normalizeDashes(fileName.trim())).rest.replace(/\.[A-Za-z0-9]{1,5}$/, "");
+  const marker = EPISODE_MARKER_RE.exec(base);
+  if (marker) {
+    const episodes = expandEpisodeRange(Number(marker[2]), marker[3] ?? "");
+    const used = episodes.length > 1 || !marker[3] ? marker[0].length : marker[0].length - marker[3].length;
+    return marker[0].slice(0, used);
+  }
+  return X_EPISODE_RE.exec(base)?.[0] ?? null;
+}
+
+/**
  * A date-based episode's air date from its name ("Show - 2011-11-15 - Guest.mp4", "Show - 15-11-2011.mp4"; dashes, periods or spaces between the
  * parts, year first or last as Plex allows), as "YYYY-MM-DD", or null when the name has none (or an impossible one). Names that carry an
  * s01e01 marker are numbered by it and never read as dated.
