@@ -8,9 +8,10 @@ import { formatBytes } from "@/lib/offline/format";
 import { savedBytes } from "@/lib/offline/manager";
 import { offlineStorageSupported, storageUsage } from "@/lib/offline/storage";
 import type { DownloadRecord } from "@/lib/offline/types";
-import { useDownloads } from "@/lib/offline/use-downloads";
+import { useDownloads, useOfflinePlaylists } from "@/lib/offline/use-downloads";
 import { useAudioActions } from "@/components/audio/audio-player-provider";
 import { ProgressBar, progressText, RowActions } from "@/components/offline/download-button";
+import { OfflinePlaylists } from "@/components/offline/offline-playlists";
 
 function Poster({ blob, kind }: { blob: Blob | null; kind: DownloadRecord["kind"] }) {
   const [url, setUrl] = useState<string | null>(null);
@@ -41,6 +42,7 @@ function Poster({ blob, kind }: { blob: Blob | null; kind: DownloadRecord["kind"
 export function DownloadsList({ onPlayVideo }: { onPlayVideo: (record: DownloadRecord) => void }) {
   const audio = useAudioActions();
   const records = useDownloads();
+  const keptPlaylists = useOfflinePlaylists();
   const supported = useSyncExternalStore(() => () => undefined, offlineStorageSupported, () => false);
   const [space, setSpace] = useState<{ usage: number; quota: number } | null>(null);
   useEffect(() => {
@@ -62,6 +64,8 @@ export function DownloadsList({ onPlayVideo }: { onPlayVideo: (record: DownloadR
   const total = records.reduce((n, r) => n + savedBytes(r), 0);
   return (
     <div className="flex min-w-0 flex-col gap-4">
+      <OfflinePlaylists downloads={records} onPlayVideo={onPlayVideo} />
+      {keptPlaylists.length > 0 && <h2 className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">All downloads</h2>}
       <ul className="flex min-w-0 flex-col gap-2">
         {records.map((r) => (
           <li key={r.id} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-white/[0.04] p-3 ring-1 ring-white/[0.08]">

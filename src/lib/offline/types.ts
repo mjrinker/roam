@@ -58,3 +58,27 @@ export interface PendingProgress {
 export type LocalPlayManifest = PlayManifest;
 
 export const downloadId = (kind: DownloadKind, ownerKind: PlayOwnerKind, ownerId: string, version: string) => `${kind}:${ownerKind}:${ownerId}:${version}`;
+
+/** One item of a playlist kept for offline, in the playlist's order (a show in the playlist stands for its episodes, one after another). */
+export interface OfflinePlaylistItem {
+  kind: DownloadKind;
+  ownerKind: PlayOwnerKind;
+  ownerId: string;
+  title: string;
+  subtitle: string | null;
+}
+
+/** A playlist kept on this device so it can be opened and played without a connection; its items play from their own downloads. */
+export interface OfflinePlaylist {
+  /** `${viewerId}:${playlistId}`: each profile keeps its own. */
+  key: string;
+  playlistId: string;
+  serverId: string;
+  viewerId: string;
+  name: string;
+  items: OfflinePlaylistItem[];
+  savedAt: number;
+}
+
+export const offlinePlaylistKey = (viewerId: string, playlistId: string) => `${viewerId}:${playlistId}`;
+

@@ -2,7 +2,8 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { getSnapshot, initDownloads, subscribe } from "./manager";
-import type { DownloadRecord } from "./types";
+import { initOfflinePlaylists, offlinePlaylistsSnapshot, subscribeOfflinePlaylists } from "./playlists";
+import type { DownloadRecord, OfflinePlaylist } from "./types";
 
 const empty: DownloadRecord[] = [];
 
@@ -13,3 +14,12 @@ export function useDownloads(): DownloadRecord[] {
   }, []);
   return useSyncExternalStore(subscribe, getSnapshot, () => empty);
 }
+
+/** The playlists this profile keeps on this device, by name. */
+export function useOfflinePlaylists(): OfflinePlaylist[] {
+  useEffect(() => {
+    void initOfflinePlaylists();
+  }, []);
+  return useSyncExternalStore(subscribeOfflinePlaylists, offlinePlaylistsSnapshot, () => emptyPlaylists);
+}
+const emptyPlaylists: OfflinePlaylist[] = [];

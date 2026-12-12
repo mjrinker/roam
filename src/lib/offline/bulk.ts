@@ -27,17 +27,27 @@ async function episodeIdsOf(showId: string): Promise<string[]> {
  * episodes. Titles that can't be downloaded (not allowed, nothing to download yet) are counted, never named.
  */
 export async function bulkDownloadOptions(titleIds: string[]): Promise<{ items: DownloadOptions[]; skipped: number; truncated: boolean }> {
-  const ids = [...new Set(titleIds)].slice(0, MAX_BULK_TITLES);
+  return bulkDownloadOptionsFor([...new Set(titleIds)].map((id) => ({ kind: "title" as const, id })));
+}
+
+/**
+ * The same for a list of titles and episodes in a given order (a playlist's), the order kept: a show's episodes take its place in it.
+ * An episode is checked against the same gate as playing it.
+ */
+export async function bulkDownloadOptionsFor(wantedOwners: { kind: "title" | "episode"; id: string }[]): Promise<{ items: DownloadOptions[]; skipped: number; truncated: boolean }> {
+  const seen = new Set<string>();
+  const list = wantedOwners.filter((o) => !seen.has(`${o.kind}:${o.id}`) && seen.add(`${o.kind}:${o.id}`)).slice(0, MAX_BULK_TITLES);
   const owners: { kind: "title" | "episode"; id: string }[] = [];
   let skipped = 0;
-  for (let i = 0; i < ids.length; i += AT_ONCE) {
+  for (let i = 0; i < list.length; i += AT_ONCE) {
     const checked = await Promise.all(
-      ids.slice(i, i + AT_ONCE).map(async (id) => {
-        const auth = await authorizeOwner("title", id, { titleKinds: ["movie", "show", "audiobook"] });
+      list.slice(i, i + AT_ONCE).map(async (o) => {
+        if (o.kind === "episode") return (await authorizeOwner("episode", o.id)).ok ? [o] : null;
+        const auth = await authorizeOwner("title", o.id, { titleKinds: ["movie", "show", "audiobook"] });
         if (!auth.ok) return null;
-        const [t] = await db.select({ kind: titles.kind }).from(titles).where(eq(titles.id, id)).limit(1);
+        const [t] = await db.select({ kind: titles.kind }).from(titles).where(eq(titles.id, o.id)).limit(1);
         if (!t) return null;
-        return t.kind === "show" ? (await episodeIdsOf(id)).map((e) => ({ kind: "episode" as const, id: e })) : [{ kind: "title" as const, id }];
+        return t.kind === "show" ? (await episodeIdsOf(o.id)).map((e) => ({ kind: "episode" as const, id: e })) : [o];
       })
     );
     for (const group of checked) {

@@ -1,8 +1,9 @@
-/** The offline records in IndexedDB: downloads, and progress made while offline. Browser only. */
-import type { DownloadRecord, PendingProgress } from "./types";
+/** The offline records in IndexedDB: downloads, progress made while offline, and playlists kept for offline. Browser only. */
+import type { DownloadRecord, OfflinePlaylist, PendingProgress } from "./types";
 
 const NAME = "roam-offline";
-const VERSION = 1;
+const VERSION = 2;
+type Store = "downloads" | "progress" | "playlists";
 
 let opened: Promise<IDBDatabase> | null = null;
 
@@ -11,8 +12,10 @@ function open(): Promise<IDBDatabase> {
     const req = indexedDB.open(NAME, VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
-      db.createObjectStore("downloads", { keyPath: "id" });
-      db.createObjectStore("progress", { keyPath: "key" });
+      // Each store is made the first time a version that has it opens (a browser on version 1 already has the first two).
+      if (!db.objectStoreNames.contains("downloads")) db.createObjectStore("downloads", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("progress")) db.createObjectStore("progress", { keyPath: "key" });
+      if (!db.objectStoreNames.contains("playlists")) db.createObjectStore("playlists", { keyPath: "key" });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => {
@@ -23,7 +26,7 @@ function open(): Promise<IDBDatabase> {
   return opened;
 }
 
-function run<T>(store: "downloads" | "progress", mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+function run<T>(store: Store, mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   return open().then(
     (db) =>
       new Promise<T>((resolve, reject) => {
@@ -44,3 +47,7 @@ export const deleteDownload = (id: string) => run("downloads", "readwrite", (s) 
 export const listPendingProgress = () => run<PendingProgress[]>("progress", "readonly", (s) => s.getAll());
 export const putPendingProgress = (p: PendingProgress) => run("progress", "readwrite", (s) => s.put(p));
 export const deletePendingProgress = (key: string) => run("progress", "readwrite", (s) => s.delete(key));
+
+export const listOfflinePlaylists = () => run<OfflinePlaylist[]>("playlists", "readonly", (s) => s.getAll());
+export const putOfflinePlaylist = (p: OfflinePlaylist) => run("playlists", "readwrite", (s) => s.put(p));
+export const deleteOfflinePlaylist = (key: string) => run("playlists", "readwrite", (s) => s.delete(key));

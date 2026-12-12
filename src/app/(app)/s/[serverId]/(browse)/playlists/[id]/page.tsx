@@ -15,6 +15,7 @@ import { PlaylistActions } from "@/components/playlists/playlist-actions";
 import { SmartPlaylistBar } from "@/components/playlists/smart-playlist-dialog";
 import { describeRules } from "@/lib/playlists/smart-words";
 import { PlaylistItems } from "@/components/playlists/playlist-items";
+import { DownloadPlaylistButton } from "@/components/playlists/download-playlist-button";
 
 export default async function PlaylistPage({ params }: PageProps<"/s/[serverId]/playlists/[id]">) {
   const { serverId, id } = await params;
@@ -97,6 +98,10 @@ export default async function PlaylistPage({ params }: PageProps<"/s/[serverId]/
           makePrivate: playlist.can.makePrivate,
         }}
       />
+
+      <div className="-mt-2 flex flex-wrap items-center gap-2">
+        <DownloadPlaylistButton serverId={serverId} playlistId={playlist.id} name={playlist.name} />
+      </div>
 
       <PlaylistItems
         serverId={serverId}

@@ -80,9 +80,26 @@ describe("bulk download choices", () => {
     expect(body.items.map((i: { title: string }) => i.title)).toEqual(["Fine"]);
     expect(body.skipped).toBe(4);
   });
+  it("takes a playlist's titles and episodes in its order, an episode behind the same gate as playing it", async () => {
+    const w = await world();
+    const shows = await makeLibrary(db, w.server.id, "shows", "everyone");
+    const { episodes } = await makeShow(db, shows.id, 2, { name: "Show" });
+    await file("episode", episodes[1].id);
+    const hiddenShows = await makeLibrary(db, w.server.id, "shows", "restricted");
+    const { episodes: hiddenEps } = await makeShow(db, hiddenShows.id, 1, { name: "Hidden" });
+    await file("episode", hiddenEps[0].id);
+    const books = await makeLibrary(db, w.server.id, "audiobooks", "everyone");
+    const song = await makeTitle(db, books.id, { kind: "audiobook", name: "Song" });
+    await file("title", song.id, { width: null, height: null });
+    const res = await ask({ owners: [{ kind: "title", id: song.id }, { kind: "episode", id: hiddenEps[0].id }, { kind: "episode", id: episodes[1].id }, { kind: "title", id: song.id }] });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.items.map((i: { ownerKind: string; ownerId: string }) => [i.ownerKind, i.ownerId])).toEqual([["title", song.id], ["episode", episodes[1].id]]);
+    expect(body.skipped).toBe(1);
+  });
   it("refuses a bad request and a visitor who isn't signed in", async () => {
     await world();
-    for (const bad of [{}, { titleIds: [] }, { titleIds: ["nope"] }, { titleIds: Array.from({ length: 301 }, () => "00000000-0000-4000-8000-0000000000aa") }]) {
+    for (const bad of [{}, { titleIds: [] }, { titleIds: ["nope"] }, { owners: [{ kind: "photo", id: "00000000-0000-4000-8000-0000000000aa" }] }, { titleIds: Array.from({ length: 301 }, () => "00000000-0000-4000-8000-0000000000aa") }]) {
       expect((await ask(bad)).status, JSON.stringify(bad).slice(0, 30)).toBe(400);
     }
     h.resolution = null;
