@@ -1,6 +1,6 @@
 ' The address of the Roam this channel talks to. scripts/package-roku.ts writes this file for your site.
 function roamBaseUrl() as String
-  return "https://roam-three-gray.vercel.app"
+  return "https://roam-mjrinker.vercel.app"
 end function
 
 ' Roku plays Dolby Digital natively, so only the formats it can't play are listed (the server then offers a fixed copy where it has one).

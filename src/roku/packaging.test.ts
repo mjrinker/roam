@@ -25,7 +25,7 @@ describe("configBrs", () => {
   });
   it("matches the file kept in roku/source for the default site, apart from the address", () => {
     const kept = readFileSync("roku/source/config.brs", "utf8");
-    expect(configBrs("https://roam-three-gray.vercel.app")).toBe(kept);
+    expect(configBrs("https://roam-mjrinker.vercel.app")).toBe(kept);
   });
 });
 

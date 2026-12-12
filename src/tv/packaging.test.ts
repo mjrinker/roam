@@ -5,7 +5,7 @@ import { TIZEN_APP_ID, TIZEN_PACKAGE_ID, siteOrigin, tizenConfig, validVersion, 
 
 describe("siteOrigin", () => {
   it("keeps the origin of an https address and drops any path", () => {
-    expect(siteOrigin("https://roam-three-gray.vercel.app/some/path?x=1")).toBe("https://roam-three-gray.vercel.app");
+    expect(siteOrigin("https://roam-mjrinker.vercel.app/some/path?x=1")).toBe("https://roam-mjrinker.vercel.app");
     expect(siteOrigin(" https://roam.example:8443 ")).toBe("https://roam.example:8443");
     expect(siteOrigin("http://localhost:3000/tv")).toBe("http://localhost:3000");
   });

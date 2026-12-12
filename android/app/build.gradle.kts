@@ -17,7 +17,7 @@ android {
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The Roam this app talks to when the person hasn't chosen another; scripts/package-android.ts can set it for a build.
-        buildConfigField("String", "DEFAULT_SERVER", "\"${providers.gradleProperty("roamServer").getOrElse("https://roam-three-gray.vercel.app")}\"")
+        buildConfigField("String", "DEFAULT_SERVER", "\"${providers.gradleProperty("roamServer").getOrElse("https://roam-mjrinker.vercel.app")}\"")
     }
 
     buildFeatures {

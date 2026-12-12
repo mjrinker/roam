@@ -13,7 +13,7 @@ A small UWP app (C#, WinUI 2) whose whole job is to show Roam's TV interface (`<
 
 ## How it is built
 
-There is no Windows build tool on a Linux machine, so the build runs on GitHub: **`.github/workflows/xbox.yml`** builds the package on a Windows runner, runs the app's tests (`xbox/Roam.Xbox.Tests`: which pages it may open, the controller mapping), and publishes the package. Run it from the repository's **Actions** tab, **Xbox app → Run workflow**, typing your Roam's address (https, no path) if it isn't `https://roam-three-gray.vercel.app` (that default is in `Roam.Xbox/Config.cs`). The result is the artifact **roam-xbox**: the `.appx` package, its dependency packages and `Roam.Xbox.cer`, signed with a certificate made for that build.
+There is no Windows build tool on a Linux machine, so the build runs on GitHub: **`.github/workflows/xbox.yml`** builds the package on a Windows runner, runs the app's tests (`xbox/Roam.Xbox.Tests`: which pages it may open, the controller mapping), and publishes the package. Run it from the repository's **Actions** tab, **Xbox app → Run workflow**, typing your Roam's address (https, no path) if it isn't `https://roam-mjrinker.vercel.app` (that default is in `Roam.Xbox/Config.cs`). The result is the artifact **roam-xbox**: the `.appx` package, its dependency packages and `Roam.Xbox.cer`, signed with a certificate made for that build.
 
 With Visual Studio 2022 (the Universal Windows Platform workload) you can also open `xbox/Roam.Xbox/Roam.Xbox.csproj` and build or deploy straight to a console.
 
