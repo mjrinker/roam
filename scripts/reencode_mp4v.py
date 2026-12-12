@@ -32,13 +32,16 @@ Options:
     --preset NAME      x264 preset (default medium; slower = smaller, much slower to encode)
     --tmp DIR          scratch folder (needs room for one encode; default: the system's temp folder)
     --name FILE_NAME   only this file, found by name anywhere under the folder; repeat for more (all parts of a split version
-                       together, as they become one file). Nothing else is read. See reencode_mp4v_movies.bat for Windows.
+                       together, as they become one file). Only the named files are probed. See reencode_mp4v_movies.bat.
+    --in FOLDER        only search the folder's subfolders with this name (wildcards allowed: "Mulan (1998)*"); repeat for more.
+                       With --name, this saves walking every movie's folder (slow on Box Drive).
 
 Works on Windows too (with Python and ffmpeg installed there): py scripts\reencode_mp4v.py "B:\Box\Movies" --dry-run
 """
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -161,12 +164,22 @@ class Job:
         return f"{first.parent.name}/{first.name}{more}"
 
 
-def find_jobs(root: Path, only: str | None, names: set[str] | None = None) -> tuple[list[Job], list[str]]:
+def search_folders(root: Path, patterns: list[str] | None) -> list[Path]:
+    """Where to look: the whole folder, or only its subfolders whose names match one of the patterns ("Mulan (1998)*")."""
+    if not patterns:
+        return [root]
+    return sorted(p for p in root.iterdir() if p.is_dir() and any(fnmatch.fnmatch(p.name.lower(), pat.lower()) for pat in patterns))
+
+
+def find_jobs(root: Path, only: str | None, names: set[str] | None = None, within: list[str] | None = None) -> tuple[list[Job], list[str]]:
     jobs: list[Job] = []
     notes: list[str] = []
     versions: dict[tuple[Path, str, str], list[tuple[Path, Name, dict]]] = {}
     seen: set[str] = set()
-    for path in sorted(root.rglob("*")):
+    folders = search_folders(root, within)
+    if within and not folders:
+        notes.append(f"no folder under {root} matches {', '.join(within)}")
+    for path in sorted(p for folder in folders for p in folder.rglob("*")):
         if not path.is_file() or path.suffix.lower() not in VIDEO_EXTENSIONS or is_variant(path):
             continue
         if names is not None:
@@ -227,7 +240,7 @@ def find_jobs(root: Path, only: str | None, names: set[str] | None = None) -> tu
         duration = sum(i["duration"] for _, _, i in files)
         jobs.append(Job("version", folder, [p for p, _, _ in files], output_name, renames, files[0][2], duration))
     for missing in sorted((names or set()) - seen):
-        notes.append(f"{missing!r} wasn't found under {root}")
+        notes.append(f"{missing!r} wasn't found under {', '.join(str(f) for f in folders) or root}")
     jobs.sort(key=lambda j: (j.kind, str(j.inputs[0])))
     return jobs, notes
 
@@ -309,6 +322,7 @@ def main() -> int:
     ap.add_argument("--crf", type=int, default=23)
     ap.add_argument("--preset", default="medium")
     ap.add_argument("--tmp", type=Path, default=Path(tempfile.gettempdir()))
+    ap.add_argument("--in", dest="within", action="append", metavar="FOLDER", help='only look in the subfolders of FOLDER with this name (wildcards allowed, e.g. "Mulan (1998)*"); repeat for more. Much quicker than searching every movie.')
     ap.add_argument("--name", action="append", metavar="FILE_NAME", help="only this file (by name, anywhere under the folder); repeat for more. Give every part of a split version together.")
     a = ap.parse_args()
     for tool in ("ffmpeg", "ffprobe"):
@@ -323,7 +337,7 @@ def main() -> int:
         return 2
 
     print(f"Looking for MPEG-4 Part 2 videos under {a.folder} ...")
-    jobs, notes = find_jobs(a.folder, a.only, {n.lower() for n in a.name} if a.name else None)
+    jobs, notes = find_jobs(a.folder, a.only, {n.lower() for n in a.name} if a.name else None, a.within)
     for n in notes:
         print(f"[note] {n}")
     if a.limit is not None:

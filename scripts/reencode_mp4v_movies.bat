@@ -9,7 +9,7 @@ rem   reencode_mp4v_movies.bat               does it
 rem
 rem Anything after the batch file's name is passed on to the script (--dry-run, --crf 20, --tmp D:\scratch ...). A movie's parts are
 rem named together because they are joined into one file. Files are found by name anywhere under the movie's folder (its extras
-rem subfolders included); a name that isn't there any more is reported and skipped. When it has finished, scan Movies in Roam.
+rem subfolders included; --in limits the search to that movie's folder, "<Title> (<Year>)*"); a name that isn't there is reported. When it has finished, scan Movies in Roam.
 
 setlocal
 set "MOVIES=B:\Box\Box\Media\Libraries\Movies"
@@ -27,7 +27,7 @@ if not exist "%MOVIES%" (
 
 echo.
 echo ===== Cars 3 (2017) =====
-py "%SCRIPT%" "%MOVIES%" %* ^
+py "%SCRIPT%" "%MOVIES%" %* --in "Cars 3 (2017)*" ^
   --name "Cars 3 (2017) - 480p - pt1.mp4" ^
   --name "Cars 3 (2017) - 480p - pt2.mp4" ^
   --name "Cars 3 (2017) - 480p - pt3.mp4" ^
@@ -37,7 +37,7 @@ if errorlevel 1 set "FAILED=1"
 
 echo.
 echo ===== Finding Dory (2016) =====
-py "%SCRIPT%" "%MOVIES%" %* ^
+py "%SCRIPT%" "%MOVIES%" %* --in "Finding Dory (2016)*" ^
   --name "Finding Dory (2016) - 480p - pt1.mp4" ^
   --name "Finding Dory (2016) - 480p - pt2.mp4" ^
   --name "Finding Dory (2016) - 480p - pt3.mp4" ^
@@ -47,7 +47,7 @@ if errorlevel 1 set "FAILED=1"
 
 echo.
 echo ===== Frozen II (2019) =====
-py "%SCRIPT%" "%MOVIES%" %* ^
+py "%SCRIPT%" "%MOVIES%" %* --in "Frozen II (2019)*" ^
   --name "Frozen II (2019) - 480p - pt1.mp4" ^
   --name "Frozen II (2019) - 480p - pt2.mp4" ^
   --name "Frozen II (2019) - 480p - pt3.mp4" ^
@@ -56,7 +56,7 @@ if errorlevel 1 set "FAILED=1"
 
 echo.
 echo ===== How to Train Your Dragon (2010) =====
-py "%SCRIPT%" "%MOVIES%" %* ^
+py "%SCRIPT%" "%MOVIES%" %* --in "How to Train Your Dragon (2010)*" ^
   --name "Book of Dragons-short.mp4" ^
   --name "How to Find Your Dragon-featurette.mp4" ^
   --name "How to Train Your Dragon Live Spectacular World Tour Sneak Peek-other.mp4" ^
@@ -65,7 +65,7 @@ if errorlevel 1 set "FAILED=1"
 
 echo.
 echo ===== How to Train Your Dragon The Hidden World (2019) =====
-py "%SCRIPT%" "%MOVIES%" %* ^
+py "%SCRIPT%" "%MOVIES%" %* --in "How to Train Your Dragon The Hidden World (2019)*" ^
   --name "How to Train Your Dragon The Hidden World (2019) - 480p - pt1.mp4" ^
   --name "How to Train Your Dragon The Hidden World (2019) - 480p - pt2.mp4" ^
   --name "How to Train Your Dragon The Hidden World (2019) - 480p - pt3.mp4" ^
@@ -89,7 +89,7 @@ if errorlevel 1 set "FAILED=1"
 
 echo.
 echo ===== Mulan (1998) =====
-py "%SCRIPT%" "%MOVIES%" %* ^
+py "%SCRIPT%" "%MOVIES%" %* --in "Mulan (1998)*" ^
   --name "Behind the Scenes-behindthescenes.mp4" ^
   --name "History of China-featurette.mp4" ^
   --name "Let's Get Down to Business (Chinese) - Jackie Chan-other.mp4" ^
@@ -104,7 +104,7 @@ if errorlevel 1 set "FAILED=1"
 
 echo.
 echo ===== Nanny McPhee (2006) =====
-py "%SCRIPT%" "%MOVIES%" %* ^
+py "%SCRIPT%" "%MOVIES%" %* --in "Nanny McPhee (2006)*" ^
   --name "Nanny McPhee (2006) - 480p - pt1.mp4" ^
   --name "Nanny McPhee (2006) - 480p - pt2.mp4" ^
   --name "Nanny McPhee (2006) - 480p - pt3.mp4" ^
@@ -113,7 +113,7 @@ if errorlevel 1 set "FAILED=1"
 
 echo.
 echo ===== Nanny McPhee Returns (2010) =====
-py "%SCRIPT%" "%MOVIES%" %* ^
+py "%SCRIPT%" "%MOVIES%" %* --in "Nanny McPhee Returns (2010)*" ^
   --name "Nanny McPhee Returns (2010) - 480p - pt1.mp4" ^
   --name "Nanny McPhee Returns (2010) - 480p - pt2.mp4" ^
   --name "Nanny McPhee Returns (2010) - 480p - pt3.mp4" ^
@@ -125,7 +125,7 @@ if errorlevel 1 set "FAILED=1"
 
 echo.
 echo ===== Onward (2020) =====
-py "%SCRIPT%" "%MOVIES%" %* ^
+py "%SCRIPT%" "%MOVIES%" %* --in "Onward (2020)*" ^
   --name "Onward (2020) - 480p - pt1.mp4" ^
   --name "Onward (2020) - 480p - pt2.mp4" ^
   --name "Onward (2020) - 480p - pt3.mp4" ^
@@ -134,7 +134,7 @@ if errorlevel 1 set "FAILED=1"
 
 echo.
 echo ===== PAW Patrol Sea Patrol (2018) =====
-py "%SCRIPT%" "%MOVIES%" %* ^
+py "%SCRIPT%" "%MOVIES%" %* --in "PAW Patrol Sea Patrol (2018)*" ^
   --name "PAW Patrol Sea Patrol (2018) - 480p - pt1.mp4" ^
   --name "PAW Patrol Sea Patrol (2018) - 480p - pt2.mp4" ^
   --name "PAW Patrol Sea Patrol (2018) - 480p - pt3.mp4"
@@ -142,7 +142,7 @@ if errorlevel 1 set "FAILED=1"
 
 echo.
 echo ===== Ralph Breaks the Internet (2018) =====
-py "%SCRIPT%" "%MOVIES%" %* ^
+py "%SCRIPT%" "%MOVIES%" %* --in "Ralph Breaks the Internet (2018)*" ^
   --name "Ralph Breaks the Internet (2018) - 480p - pt1.mp4" ^
   --name "Ralph Breaks the Internet (2018) - 480p - pt2.mp4" ^
   --name "Ralph Breaks the Internet (2018) - 480p - pt3.mp4" ^
@@ -151,7 +151,7 @@ if errorlevel 1 set "FAILED=1"
 
 echo.
 echo ===== The Lord of the Rings The Fellowship of the Ring (2001) =====
-py "%SCRIPT%" "%MOVIES%" %* ^
+py "%SCRIPT%" "%MOVIES%" %* --in "The Lord of the Rings The Fellowship of the Ring (2001)*" ^
   --name "The Lord of the Rings The Fellowship of the Ring (2001) - 480p - pt1.mp4" ^
   --name "The Lord of the Rings The Fellowship of the Ring (2001) - 480p - pt2.mp4" ^
   --name "The Lord of the Rings The Fellowship of the Ring (2001) - 480p - pt3.mp4" ^
@@ -181,7 +181,7 @@ if errorlevel 1 set "FAILED=1"
 
 echo.
 echo ===== The Lord of the Rings The Two Towers (2002) =====
-py "%SCRIPT%" "%MOVIES%" %* ^
+py "%SCRIPT%" "%MOVIES%" %* --in "The Lord of the Rings The Two Towers (2002)*" ^
   --name "Arms and Armor-featurette.mp4" ^
   --name "Bringing Gollum to Life-featurette.mp4" ^
   --name "Creature of Middle-earth-featurette.mp4" ^
