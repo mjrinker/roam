@@ -36,6 +36,8 @@ export const UNSUPPORTED_AUDIO_CODECS = [
 export const VIDEO_CODEC_TESTS: Record<string, string> = {
   hvc1: "hvc1.1.6.L93.B0",
   hev1: "hev1.1.6.L93.B0",
+  // MPEG-4 Part 2 (DivX/Xvid-era "mp4v", Simple Profile): Chrome, Edge and Firefox have no decoder for it, so it plays sound and no picture.
+  mp4v: "mp4v.20.9",
 };
 export const isVideoCodecToken = (token: string): boolean => token in VIDEO_CODEC_TESTS;
 

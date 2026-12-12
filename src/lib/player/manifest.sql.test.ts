@@ -117,6 +117,16 @@ describe("resolution versions", () => {
     const otherTag = await play(f, {}, ["hvc1"]); // hvc1 being unsupported doesn't touch an hev1 file
     expect(otherTag.ok && otherTag.manifest.version).toBe("720p");
   });
+  it("skips an MPEG-4 Part 2 (mp4v) version in a browser that can't decode it, which would play sound with no picture", async () => {
+    const f = await film([{ label: "480p", w: 853, h: 480, codec: "mp4v" }, { label: "360p", w: 640, h: 360, codec: "avc1" }]);
+    const chrome = await play(f, {}, ["mp4v"]);
+    expect(chrome.ok && [chrome.manifest.version, chrome.manifest.versions?.map((v) => v.label)]).toEqual(["360p", ["360p"]]);
+    const safari = await play(f, {}, []);
+    expect(safari.ok && safari.manifest.version).toBe("480p");
+    const only = await film([{ label: "", w: 853, h: 480, codec: "mp4v" }]);
+    const r = await play(only, {}, ["mp4v"]);
+    expect(!r.ok && r.error).toMatch(/MPEG-4 Part 2/);
+  });
   it("says so plainly when every version is in a format the device can't decode", async () => {
     const f = await film([{ label: "", w: 1280, h: 720, codec: "hev1" }]);
     const r = await play(f, {}, ["hev1", "hvc1"]);

@@ -67,12 +67,13 @@ export async function buildPlayManifest(
 
   // A version whose files are not all probed yet can't be played (it has no length), so it is not offered until it is.
   const playable = offeredRows(everyRow);
-  // Versions in a video format this device can't decode (HEVC on iOS or most PCs) are left out, so it plays one it can; if none is
+  // Versions in a video format this device can't decode (HEVC on iOS or most PCs, MPEG-4 Part 2 outside Safari) are left out, so it plays one it can; if none is
   // left it says so plainly rather than loading forever.
   const badVideo = unsupportedCodecs.filter(isVideoCodecToken);
   const offered = badVideo.length === 0 ? playable : withoutUndecodableVideo(playable, badVideo);
   if (playable.length > 0 && offered.length === 0) {
-    return { ok: false, status: 415, error: "This device can't play this video: it is stored in a format (HEVC) that your browser doesn't support, and there is no other version of it yet." };
+    const format = playable.some((r) => r.videoCodec?.toLowerCase() === "mp4v") ? "MPEG-4 Part 2" : "HEVC";
+    return { ok: false, status: 415, error: `This device can't play this video: it is stored in a format (${format}) that your browser doesn't support, and there is no other version of it yet.` };
   }
   const versions = describeVersions(offered);
   // Choosing by itself (Automatic, or the height last picked), the player leaves out a version too heavy to stream; one asked for by name,
