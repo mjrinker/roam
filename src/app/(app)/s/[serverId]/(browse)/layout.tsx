@@ -47,6 +47,7 @@ export default async function BrowseLayout({
           libraries={serverLibraries}
           memberships={memberships}
           isAdmin={role === "admin"}
+          isPlatformAdmin={profile.isPlatformAdmin}
         />
         <div className="flex min-w-0 flex-1 flex-col">
           {serverRow?.isDemo && <DemoBanner serverId={serverId} />}

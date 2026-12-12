@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AudioLines, Clapperboard, CloudDownload, Images, Film, Headphones, House, BookOpen, ListVideo, Bookmark, Gift, Tag, Music, Podcast, Settings, Tv, X } from "lucide-react";
+import { AudioLines, Clapperboard, CloudDownload, Images, Film, Headphones, House, BookOpen, ListVideo, Bookmark, Gift, Tag, Music, Podcast, Settings, ShieldCheck, Tv, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ServerSwitcher } from "@/components/nav/server-switcher";
 import { BrandLogo } from "@/components/shell/brand";
@@ -73,12 +73,15 @@ export function AppSidebar({
   libraries,
   memberships,
   isAdmin,
+  isPlatformAdmin = false,
 }: {
   serverId: string;
   serverName: string;
   libraries: SidebarLibrary[];
   memberships: ServerMembershipSummary[];
   isAdmin: boolean;
+  /** The account that runs the whole platform (scripts/grant-platform-admin.ts): gets a link to /platform. */
+  isPlatformAdmin?: boolean;
 }) {
   const pathname = usePathname();
   const { drawerOpen, setDrawerOpen } = useShell();
@@ -189,16 +192,23 @@ export function AppSidebar({
           })}
         </nav>
 
-        {isAdmin && (
-          <div className="border-t border-sidebar-border pt-3">
-            <NavLink
-              href={`/s/${serverId}/admin`}
-              icon={Settings}
-              active={pathname.startsWith(`/s/${serverId}/admin`)}
-              onNavigate={close}
-            >
-              Server settings
-            </NavLink>
+        {(isAdmin || isPlatformAdmin) && (
+          <div className="flex flex-col gap-1 border-t border-sidebar-border pt-3">
+            {isAdmin && (
+              <NavLink
+                href={`/s/${serverId}/admin`}
+                icon={Settings}
+                active={pathname.startsWith(`/s/${serverId}/admin`)}
+                onNavigate={close}
+              >
+                Server settings
+              </NavLink>
+            )}
+            {isPlatformAdmin && (
+              <NavLink href="/platform" icon={ShieldCheck} active={pathname.startsWith("/platform")} onNavigate={close}>
+                Platform settings
+              </NavLink>
+            )}
           </div>
         )}
 
