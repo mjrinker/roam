@@ -31,7 +31,7 @@ const failing = new Set<string>();
 const manifestOver = new Map<string, Manifest>();
 
 function newPlayer(opts: { fixedVolume?: boolean; standby?: boolean; dataSaver?: boolean } = {}) {
-  state = { book: null, status: "idle", error: null, buffering: false, position: 0, rate: 1, sleep: null, sleepMinutesLeft: null, chapterIndex: -1, listPosition: null, crossfade: 0 };
+  state = { book: null, status: "idle", error: null, buffering: false, position: 0, rate: 1, sleep: null, sleepMinutesLeft: null, chapterIndex: -1, listPosition: null, crossfade: 0, pageHeld: false };
   const { actions, internals } = createPlayer((u) => (state = typeof u === "function" ? u(state) : u), 1, 0, opts.dataSaver ?? false);
   const main = fakeAudio(opts.fixedVolume);
   const standby = fakeAudio(opts.fixedVolume);

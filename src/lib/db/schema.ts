@@ -404,6 +404,13 @@ export const libraryMembers = pgTable(
 // ── titles ───────────────────────────────────────────────────────────────
 // A movie, or a show's top-level record.
 
+/** One page of a picture book: an image file in the book's "Pages" folder. */
+export interface BookPage {
+  fileId: string;
+  name: string;
+  sizeBytes: number | null;
+}
+
 export const titles = pgTable(
   "titles",
   {
@@ -514,6 +521,9 @@ export const titles = pgTable(
     asin: text("asin"),
     chapters: jsonb("chapters").$type<{ title: string; startSeconds: number }[]>(),
     chaptersSource: text("chapters_source").$type<"embedded" | "audnexus" | "files">(),
+    // A picture book: the images in the book folder's "Pages" subfolder, in name order, one per chapter (lib/scan/audiobooks). Null for
+    // every other book (and every other title).
+    bookPages: jsonb("book_pages").$type<BookPage[]>(),
     metadataAttemptedAt: timestamp("metadata_attempted_at", { withTimezone: true }),
     // Certification strings for display (e.g. {US: "PG-13"}), and the same
     // normalized to a minimum age per country (plus a synthetic "ANY" key for

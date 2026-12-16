@@ -6,7 +6,7 @@ vi.mock("@/lib/storage/box-token-storage", () => ({
 
 import { StorageReauthRequiredError } from "@/lib/storage/reauth";
 import type { StorageEntry } from "@/lib/storage/provider";
-import { collectBookFiles, discoverAuthorUnits, type DiscoveredUnit } from "./audiobook-tree";
+import { collectBookFiles, discoverAuthorUnits, findPagesFolder, listBookPages, type DiscoveredUnit } from "./audiobook-tree";
 
 // ── A tiny in-memory Box ─────────────────────────────────────────────────
 
@@ -157,5 +157,37 @@ describe("collectBookFiles", () => {
     const { provider, root } = fakeBox([{ Series: [{ "Book 1": ["a.mp3"] }] }]);
     const children = await provider.listFolder(root[0].id);
     expect(await collectBookFiles(provider, children)).toBeNull();
+  });
+});
+
+describe("picture books", () => {
+  it("finds a book's Pages folder, in a book under an author, in a series, and as the top folder itself", async () => {
+    const { provider, root } = fakeBox([
+      { "Julia Donaldson": [{ "The Gruffalo (1999)": ["The Gruffalo.m4b", { Pages: ["01.jpg", "02.jpg"] }] }, { "Room on the Broom (2001)": ["Room.m4b"] }] },
+      { "Mo Willems": [{ Pigeon: [{ "1 - Don't Let the Pigeon Drive the Bus (2003)": ["Pigeon.m4b", { pages: ["a.png"] }] }] }] },
+      { "Where the Wild Things Are (1963)": ["Wild.m4b", { PAGES: ["1.jpg"] }] },
+    ]);
+    const author = await collect(discoverAuthorUnits(provider, root[0], null));
+    const byName = new Map(author.flatMap((u) => u.books).map((b) => [b.folder.name, b.pagesFolder?.name ?? null]));
+    expect(byName.get("The Gruffalo (1999)")).toBe("Pages");
+    expect(byName.get("Room on the Broom (2001)")).toBeNull();
+    const series = await collect(discoverAuthorUnits(provider, root[1], null));
+    expect(series[0].books[0].pagesFolder?.name).toBe("pages");
+    const own = await collect(discoverAuthorUnits(provider, root[2], null));
+    expect(own[0].books[0].pagesFolder?.name).toBe("PAGES");
+    // The Pages folder is never taken for a book or a disc of its own.
+    expect(author.flatMap((u) => u.books).map((b) => b.folder.name).sort()).toEqual(["Room on the Broom (2001)", "The Gruffalo (1999)"]);
+    expect(author.flatMap((u) => u.books).find((b) => b.folder.name === "The Gruffalo (1999)")?.files.map((f) => f.name)).toEqual(["The Gruffalo.m4b"]);
+  });
+
+  it("lists the pages' images in name order, numbers counted as numbers, leaving out everything else", async () => {
+    const { provider, root } = fakeBox([{ Book: ["Book.m4b", { Pages: ["10.jpg", "2.jpg", "1.PNG", "notes.txt", ".hidden.jpg", "cover.webp", { Extra: ["x.jpg"] }] }] }]);
+    const book = (await provider.listFolder(root[0].id)) as StorageEntry[];
+    const pagesFolder = findPagesFolder(book)!;
+    expect(pagesFolder.name).toBe("Pages");
+    const pages = await listBookPages(provider, pagesFolder);
+    expect(pages.map((pg) => pg.name)).toEqual(["1.PNG", "2.jpg", "10.jpg", "cover.webp"]);
+    expect(pages[0]).toEqual({ fileId: "root/Book/Pages/1.PNG", name: "1.PNG", sizeBytes: 1000 });
+    expect(findPagesFolder([{ id: "f", name: "Pages.jpg", kind: "file" }])).toBeNull();
   });
 });

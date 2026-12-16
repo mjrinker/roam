@@ -97,6 +97,8 @@ export interface AudioPlayerState {
   listPosition: { index: number; length: number } | null;
   /** Seconds the end of one song overlaps the start of the next in a list (0 is off; kept on this device). */
   crossfade: number;
+  /** Stopped at the end of a picture book's page (see holdAtPageEnds): playing again, or the next page, carries on. */
+  pageHeld: boolean;
 }
 
 export interface AudioPlayerActions {
@@ -126,6 +128,11 @@ export interface AudioPlayerActions {
   previous(): void;
   /** How long songs in a list overlap (0 to 12 seconds; 0 plays them back to back). Remembered on this device. */
   setCrossfade(seconds: number): void;
+  /**
+   * Picture books read page by page: with a title id, that book stops just before each new chapter (its next page) instead of playing
+   * on, until it is played again or moved to another chapter. Null turns it off.
+   */
+  holdAtPageEnds(titleId: string | null): void;
   /** Stops playback and unloads the book. */
   close(): void;
 }
@@ -171,6 +178,8 @@ interface EngineInternals {
   updatePositionState(): void;
   clearSleep(): void;
   pause(): void;
+  /** Stops at the end of a picture book's page if it is time to; true when it just did (see holdAtPageEnds). */
+  checkPageHold(position: number): boolean;
   /** Mutable engine state, read by the event handlers. */
   e: Engine;
 }
@@ -210,6 +219,14 @@ interface Engine {
   dataSaver: boolean;
   /** A crossfade under way: the element fading out, and what to let go of when it is done. */
   fade: { timer: ReturnType<typeof setInterval>; from: MediaEl; to: MediaEl; oldLocal: LocalFiles | null } | null;
+  /** The picture book that stops at the end of each page (holdAtPageEnds), or null. */
+  pageHoldTitleId: string | null;
+  /** The chapter (page) being read, whose end is the next stop. */
+  holdChapter: number;
+  /** Where the next page starts, once stopped just before it; null while not stopped there. */
+  heldAt: number | null;
+  /** Stops right on time at the end of the page (timeupdate alone comes only every quarter second or so). */
+  holdTimer: ReturnType<typeof setTimeout> | null;
 }
 
 interface PreparedSong {
@@ -248,6 +265,10 @@ export function createPlayer(
     crossfade: initialCrossfade,
     dataSaver,
     fade: null,
+    pageHoldTitleId: null,
+    holdChapter: -1,
+    heldAt: null,
+    holdTimer: null,
   };
 
   const patch = (p: Partial<AudioPlayerState>) => setState((s) => ({ ...s, ...p }));
@@ -573,11 +594,62 @@ export function createPlayer(
     audio()?.pause();
   }
 
+  /** Whether the book playing stops at the end of each page. */
+  function pageHoldActive(): boolean {
+    const book = e.book;
+    return !!book && e.pageHoldTitleId === book.titleId && book.chapters.length > 1;
+  }
+
+  function clearHoldTimer() {
+    if (e.holdTimer) clearTimeout(e.holdTimer);
+    e.holdTimer = null;
+  }
+
+  /** Stop just before the next page (it starts at `nextStart`), keeping this page showing; playing again starts the next one. */
+  function holdAtEndOf(nextStart: number) {
+    clearHoldTimer();
+    pause();
+    seek(Math.max(0, nextStart - 0.05));
+    e.heldAt = nextStart;
+    patch({ pageHeld: true });
+  }
+
+  function checkPageHold(position: number): boolean {
+    const book = e.book;
+    const el = audio();
+    if (!book || !el || el.paused || !pageHoldActive() || e.heldAt !== null) return false;
+    if (e.holdChapter < 0) e.holdChapter = chapterIndexFor(book, position);
+    const next = book.chapters[e.holdChapter + 1];
+    if (!next) return false; // the last page plays to the end of the book
+    const remaining = next.startSeconds - position;
+    if (remaining <= 0.12) {
+      holdAtEndOf(next.startSeconds);
+      return true;
+    }
+    if (remaining <= 1.5 && !e.holdTimer) {
+      e.holdTimer = setTimeout(() => {
+        e.holdTimer = null;
+        const seg = e.book?.segments[e.segmentIndex];
+        const now = audio();
+        if (!seg || !now) return;
+        checkPageHold(seg.startSeconds + now.currentTime + 0.1);
+      }, Math.max(0, ((remaining - 0.08) / e.rate) * 1000));
+    }
+    return false;
+  }
+
   function seek(globalSeconds: number) {
     const el = audio();
     const book = e.book;
     if (!el || !book) return;
     finishFade();
+    // Moving anywhere reads on from that page; a stop at the end of a page is over.
+    clearHoldTimer();
+    e.holdChapter = chapterIndexFor(book, globalSeconds);
+    if (e.heldAt !== null) {
+      e.heldAt = null;
+      patch({ pageHeld: false });
+    }
 
     const { segment, index, localTime } = findSegmentAt(book.segments, book.durationSeconds, globalSeconds);
     const target = segment.startSeconds + localTime;
@@ -610,6 +682,15 @@ export function createPlayer(
     unlockStandby();
     e.playRequested = true;
     announcePlay();
+
+    // Stopped at the end of a picture book's page: carry on into the next one.
+    if (e.heldAt !== null) {
+      const at = e.heldAt;
+      const before = e.segmentIndex;
+      seek(at);
+      // Into another part: seek opens it and, since playing was asked for, plays it.
+      if (findSegmentAt(book.segments, book.durationSeconds, at).index !== before) return;
+    }
 
     // Playing again from the very end starts over.
     if (e.position >= book.durationSeconds - 0.5) {
@@ -817,6 +898,16 @@ export function createPlayer(
 
     setSleep,
 
+    holdAtPageEnds(titleId) {
+      e.pageHoldTitleId = titleId;
+      clearHoldTimer();
+      if (e.book) e.holdChapter = chapterIndexFor(e.book, e.position);
+      if (e.heldAt !== null && titleId === null) {
+        e.heldAt = null;
+        patch({ pageHeld: false });
+      }
+    },
+
     setCrossfade(seconds) {
       e.crossfade = clampCrossfade(seconds);
       storeCrossfade(e.crossfade);
@@ -838,6 +929,9 @@ export function createPlayer(
       e.localFiles?.release();
       e.localFiles = null;
       clearSleep();
+      clearHoldTimer();
+      e.pageHoldTitleId = null;
+      e.heldAt = null;
       e.rate = 1; // closing the player ends the speed too
       const el = audio();
       if (el) {
@@ -845,7 +939,7 @@ export function createPlayer(
         el.removeAttribute("src");
         el.load();
       }
-      patch({ rate: 1, book: null, status: "idle", error: null, buffering: false, position: 0, chapterIndex: -1, sleepMinutesLeft: null, listPosition: null });
+      patch({ rate: 1, book: null, status: "idle", error: null, buffering: false, position: 0, chapterIndex: -1, sleepMinutesLeft: null, listPosition: null, pageHeld: false });
     },
   };
 
@@ -871,6 +965,7 @@ export function createPlayer(
       updatePositionState,
       clearSleep,
       pause,
+      checkPageHold,
       e,
     },
   };
@@ -895,6 +990,7 @@ export function AudioPlayerProvider({ children, dataSaver = false }: { children:
     chapterIndex: -1,
     listPosition: null,
     crossfade: startCrossfade,
+    pageHeld: false,
   });
 
   const [{ actions, internals }] = useState(() => createPlayer(setState, startRate, startCrossfade, dataSaver));
@@ -938,6 +1034,8 @@ export function AudioPlayerProvider({ children, dataSaver = false }: { children:
       if (!book || !segment) return;
 
       const position = segment.startSeconds + el.currentTime;
+      // A picture book read page by page stops at the end of the page, before the next page would show.
+      if (internals.checkPageHold(position)) return;
       e.position = position;
       const chapterIndex = chapterIndexAt(book.chapters, position);
       const sleepMinutesLeft =

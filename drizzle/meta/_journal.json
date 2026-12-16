@@ -617,6 +617,13 @@
       "when": 1797027624666,
       "tag": "0087_podcast_follows_feed",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1797450840221,
+      "tag": "0088_book_pages",
+      "breakpoints": true
     }
   ]
 }

@@ -23,6 +23,7 @@ import { MoreMenu } from "@/components/shell/more-menu";
 import { DownloadButton } from "@/components/offline/download-button";
 import { libraryHasDoneState } from "@/lib/libraries/profile";
 import { BookChapters, BookPlayButton, BookQueueAutoStart } from "@/components/audio/book-controls";
+import { ReadAlongButton } from "@/components/audio/read-along";
 import { isUuid } from "@/lib/playlists/http";
 import { queueNext, validShuffle } from "@/lib/playlists/next";
 import { Breadcrumbs } from "@/components/shell/breadcrumbs";
@@ -87,6 +88,9 @@ export default async function BookDetailPage({ params, searchParams }: PageProps
   const authors = book.authors?.length ? book.authors : book.folderAuthor ? [book.folderAuthor] : [];
   const narrators = book.narrators ?? [];
   const chapters = book.chapters ?? [];
+  // A picture book: the images in its "Pages" folder, one per chapter.
+  const pages = book.bookPages ?? [];
+  const pagesMismatch = pages.length > 0 && chapters.length > 0 && pages.length !== chapters.length;
   const seriesLine = book.seriesName
     ? book.seriesPosition
       ? `${book.seriesName} · Book ${book.seriesPosition}`
@@ -156,6 +160,7 @@ export default async function BookDetailPage({ params, searchParams }: PageProps
               {[
                 book.year ? String(book.year) : null,
                 formatRuntime(totalSeconds || book.runtimeSeconds),
+                pages.length > 0 ? `${pages.length} ${pages.length === 1 ? "page" : "pages"}` : null,
                 chapters.length > 1 ? `${chapters.length} chapters` : null,
                 files.length > 1 ? `${files.length} files` : null,
               ]
@@ -174,7 +179,15 @@ export default async function BookDetailPage({ params, searchParams }: PageProps
 
             {ready ? (
               <div className="flex w-full flex-col items-center gap-2 md:items-start">
-                <BookPlayButton titleId={book.id} hasProgress={hasProgress} />
+                <div className="flex flex-wrap justify-center gap-2 md:justify-start">
+                  <BookPlayButton titleId={book.id} hasProgress={hasProgress} />
+                  {pages.length > 0 && <ReadAlongButton titleId={book.id} title={book.name} pageFileIds={pages.map((pg) => pg.fileId)} />}
+                </div>
+                {pagesMismatch && (
+                  <p className="max-w-sm text-xs text-amber-200/90">
+                    {pages.length} pages but {chapters.length} chapters: pages are matched to chapters in order, so some won&apos;t line up.
+                  </p>
+                )}
                 {hasProgress && (
                   <div className="flex w-full max-w-xs items-center gap-2.5 text-xs text-muted-foreground">
                     <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/15">

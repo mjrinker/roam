@@ -1,6 +1,7 @@
 import { StorageReauthRequiredError } from "@/lib/storage/reauth";
 import type { StorageEntry, StorageProvider } from "@/lib/storage/provider";
-import { isAudioFile, isDiscFolderName, isExtraFile, orderBookParts } from "@/lib/scan/conventions";
+import { isAudioFile, isDiscFolderName, isExtraFile, isImageFile, orderBookParts } from "@/lib/scan/conventions";
+import type { BookPage } from "@/lib/db/schema";
 import { compareNames, sortForScan } from "@/lib/scan/cursor";
 
 // Layout: <Author>/<Book (Year)>/files, optionally <Author>/<Series>/<Book>.
@@ -30,12 +31,31 @@ export async function collectBookFiles(
   return orderBookParts(loose, discGroups);
 }
 
+/** Most pages a picture book may have; anything past this is left out. */
+export const MAX_BOOK_PAGES = 2000;
+
+/** A book folder's "Pages" subfolder (any letter case), which makes the book a picture book; null when it has none. */
+export function findPagesFolder(children: StorageEntry[]): StorageEntry | null {
+  return children.find((c) => c.kind === "folder" && c.name.trim().toLowerCase() === "pages") ?? null;
+}
+
+/** The page images in a "Pages" folder, in name order ("2.jpg" before "10.jpg"). Subfolders and other files are ignored. */
+export async function listBookPages(provider: Pick<StorageProvider, "listFolder">, pagesFolder: StorageEntry): Promise<BookPage[]> {
+  const images = (await provider.listFolder(pagesFolder.id)).filter((e) => e.kind === "file" && isImageFile(e.name) && !e.name.startsWith("."));
+  return [...images]
+    .sort((a, b) => compareNames(a.name, b.name) || a.id.localeCompare(b.id))
+    .slice(0, MAX_BOOK_PAGES)
+    .map((e) => ({ fileId: e.id, name: e.name, sizeBytes: e.sizeBytes ?? null }));
+}
+
 const nonDiscFolders = (children: StorageEntry[]) =>
   sortForScan(children.filter((c) => c.kind === "folder" && !isDiscFolderName(c.name)));
 
 export interface DiscoveredBook {
   folder: StorageEntry;
   files: StorageEntry[];
+  /** The book folder's "Pages" subfolder: a picture book. */
+  pagesFolder: StorageEntry | null;
   /** The author folder above the book; null when the book sits directly under the library root. */
   folderAuthor: string | null;
   seriesName: string | null;
@@ -64,7 +84,7 @@ export async function* discoverAuthorUnits(
 
   const ownFiles = await collectBookFiles(provider, children);
   if (ownFiles) {
-    yield { childName: null, books: [{ folder: top, files: ownFiles, folderAuthor: null, seriesName: null }] };
+    yield { childName: null, books: [{ folder: top, files: ownFiles, pagesFolder: findPagesFolder(children), folderAuthor: null, seriesName: null }] };
     return;
   }
 
@@ -77,7 +97,7 @@ export async function* discoverAuthorUnits(
       if (files) {
         yield {
           childName: child.name,
-          books: [{ folder: child, files, folderAuthor: top.name, seriesName: null }],
+          books: [{ folder: child, files, pagesFolder: findPagesFolder(childChildren), folderAuthor: top.name, seriesName: null }],
         };
         continue;
       }
@@ -85,9 +105,10 @@ export async function* discoverAuthorUnits(
       // Not a book: a series folder whose subfolders are the books.
       const books: DiscoveredBook[] = [];
       for (const bookFolder of nonDiscFolders(childChildren)) {
-        const bookFiles = await collectBookFiles(provider, await provider.listFolder(bookFolder.id));
+        const bookChildren = await provider.listFolder(bookFolder.id);
+        const bookFiles = await collectBookFiles(provider, bookChildren);
         if (bookFiles) {
-          books.push({ folder: bookFolder, files: bookFiles, folderAuthor: top.name, seriesName: child.name });
+          books.push({ folder: bookFolder, files: bookFiles, pagesFolder: findPagesFolder(bookChildren), folderAuthor: top.name, seriesName: child.name });
         }
       }
       yield { childName: child.name, books };

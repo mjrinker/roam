@@ -135,6 +135,17 @@ A movie's or show's page shows its billed cast and its key crew (directors, writ
 
 An audiobook library has a **Books | Authors** switch. Authors shows each author as a tile (their cover, and how many books); opening one shows everything that person is credited with on the server. A book's page has a **Credits** row with its authors and narrators (a full-cast recording lists them all, labelled Cast when there are more than three), and clicking anyone opens their page: the books they wrote and the books they narrated, in series order. People are matched by name, ignoring case and spacing, across all the audiobook libraries the viewer can see.
 
+### Picture books
+
+A picture book is an ordinary audiobook (an `.m4b`, say) with the book's pages beside it, in a folder named `Pages` in the book's folder:
+
+- `Author/The Gruffalo (1999)/The Gruffalo.m4b`
+- `Author/The Gruffalo (1999)/Pages/01.jpg`, `02.jpg`, and so on (JPEG, PNG, WebP, GIF or HEIC; a two-page spread can be one image)
+
+It lives in the audiobook library like any other book. The pages are taken in name order (`2.jpg` before `10.jpg`) and matched to the book's chapters in order: chapter 1 is page 1. Chapters come from the file itself (or one per audio file), never from Audible, since only the file's own line up with its pages. The book's page shows how many pages it has, and a note when the number of pages and chapters differ.
+
+**Read along** on the book's page opens the pages full screen while the book plays in the usual player (resume, speed and the mini-player all work as for any book). **Turn pages automatically** (on by default, remembered per book in each browser) turns the page as each chapter starts; turned off, the audio stops at the end of every page until the page is turned. Swipe, tap the left or right side, use the arrow buttons or keys, or drag the page slider to turn; tap the middle or press space to play or pause. Pages past the last chapter can still be turned to. The TV apps play picture books as ordinary audiobooks.
+
 ### TMDB data and its six-month rule
 
 TMDB's terms ask that what Roam keeps from it be refreshed at least every six months. Everything from TMDB (details, ratings, cast, crew, episodes) is kept once in a shared cache (`tmdb_entries`, `tmdb_cast`, `tmdb_crew`) that every server reads, so a movie two servers have is fetched once. Titles and episodes still carry copies of what lists and filters need (poster, description, age rating), pushed from the cache whenever it refreshes. Entries are refreshed when they are about five months old: when someone opens that movie or show (the page waits a moment for it, at most four seconds), and by a daily job (`/api/cron/refresh`, scheduled in `vercel.json`, needs `CRON_SECRET` set in the project's environment) that works through the oldest first and forgets entries no title uses. An entry that couldn't be refreshed within six months (TMDB unreachable, or the item removed) is cleared: its description, pictures, genres, cast and crew disappear from the titles that used it, while the age rating stays so a restricted title is never opened up. Titles with no match, and admin-chosen matches, are refreshed the same way by their TMDB id.

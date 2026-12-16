@@ -17,7 +17,7 @@ export function drivingLayout(book: Pick<AudioBook, "albumId" | "podcastId" | "c
 }
 
 /** Keeps the screen on while driving mode is open (where the browser allows it), asking again when the page comes back into view. */
-function useScreenWakeLock(active: boolean) {
+export function useScreenWakeLock(active: boolean) {
   useEffect(() => {
     if (!active) return;
     type Sentinel = { release(): Promise<void> };

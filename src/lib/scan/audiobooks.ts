@@ -1,6 +1,6 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db/client";
-import { mediaFiles, titles } from "@/lib/db/schema";
+import { mediaFiles, titles, type BookPage } from "@/lib/db/schema";
 import { StorageReauthRequiredError } from "@/lib/storage/reauth";
 import type { StorageEntry, StorageProvider } from "@/lib/storage/provider";
 import {
@@ -14,7 +14,7 @@ import {
 import type { AudibleBook, AudibleSearchResult } from "@/lib/audible/parse";
 import { pickBestMatch } from "@/lib/audible/match";
 import { ratingsForAudiobook } from "@/lib/content/ratings";
-import { collectBookFiles, discoverAuthorUnits } from "@/lib/scan/audiobook-tree";
+import { collectBookFiles, discoverAuthorUnits, findPagesFolder, listBookPages } from "@/lib/scan/audiobook-tree";
 import { extractNarratorHint, parseBookFolderName } from "@/lib/scan/conventions";
 import {
   alignAudnexusChapters,
@@ -40,7 +40,8 @@ async function syncBook(
   libraryId: string,
   folder: StorageEntry,
   files: StorageEntry[],
-  ctx: BookContext | null
+  ctx: BookContext | null,
+  pages: BookPage[] | null
 ): Promise<boolean> {
   const parsed = parseBookFolderName(folder.name);
 
@@ -70,11 +71,13 @@ async function syncBook(
       seriesName: ctx?.seriesName ?? null,
       asin: parsed.asin,
       narrators: hint,
+      bookPages: pages && pages.length > 0 ? pages : null,
     })
     .onConflictDoUpdate({
       target: titles.boxFolderId,
       set: {
         ...base,
+        bookPages: pages && pages.length > 0 ? pages : null,
         narrators: sql`CASE WHEN ${titles.metadataStatus} IN ('matched', 'manual') THEN ${titles.narrators} ELSE ${hintJson}::jsonb END`,
         // A book that failed to match under a different (e.g. still bracketed) name gets another try.
         metadataStatus: sql`CASE WHEN ${titles.metadataStatus} = 'not_found' AND ${titles.name} <> ${parsed.name} THEN 'pending'::metadata_status ELSE ${titles.metadataStatus} END`,
@@ -88,6 +91,11 @@ async function syncBook(
       },
     })
     .returning();
+
+  // A book that has just become a picture book drops Audible's chapters: its pages need the file's own (re-resolved on the next pass).
+  if (pages && pages.length > 0 && title.chaptersSource === "audnexus") {
+    await db.update(titles).set({ chapters: null, chaptersSource: null }).where(eq(titles.id, title.id));
+  }
 
   // If the set of files changed, chapters built from the old files are stale.
   if (existing) {
@@ -150,7 +158,9 @@ export async function syncAudiobookTopFolder(
     for (const book of unit.books) {
       try {
         const ctx = { folderAuthor: book.folderAuthor, seriesName: book.seriesName };
-        if (await syncBook(libraryId, book.folder, book.files, ctx)) result.titlesAdded++;
+        // A picture book's pages: the images in its "Pages" folder. A folder that can't be read fails the book this pass, as its audio would.
+        const pages = book.pagesFolder ? await listBookPages(provider, book.pagesFolder) : null;
+        if (await syncBook(libraryId, book.folder, book.files, ctx, pages)) result.titlesAdded++;
         result.booksSeen++;
       } catch (err) {
         if (err instanceof StorageReauthRequiredError) throw err;
@@ -172,9 +182,11 @@ export async function syncSingleAudiobook(
   libraryId: string,
   folder: StorageEntry
 ): Promise<void> {
-  const files = await collectBookFiles(provider, await provider.listFolder(folder.id));
+  const children = await provider.listFolder(folder.id);
+  const files = await collectBookFiles(provider, children);
   if (!files) throw new Error("No audio files found in this book's folder.");
-  await syncBook(libraryId, folder, files, null);
+  const pagesFolder = findPagesFolder(children);
+  await syncBook(libraryId, folder, files, null, pagesFolder ? await listBookPages(provider, pagesFolder) : null);
 }
 
 // ── Audible metadata ─────────────────────────────────────────────────────
@@ -347,7 +359,9 @@ export async function resolveAudiobookChapters(titleId: string, region: string):
   let chapters: BookChapter[] | null = embeddedChapters(parts);
   let source: "embedded" | "audnexus" | "files" | null = chapters ? "embedded" : null;
 
-  if (!chapters && title.asin) {
+  // A picture book's chapters are its pages, so only the file's own (or one per file) ever line up: never Audible's.
+  const pictureBook = (title.bookPages?.length ?? 0) > 0;
+  if (!chapters && title.asin && !pictureBook) {
     try {
       const aud = await getAudnexusChapters(title.asin, region);
       const aligned = aud ? alignAudnexusChapters(aud, totalMs) : null;
