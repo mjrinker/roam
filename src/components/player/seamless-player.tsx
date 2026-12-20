@@ -43,7 +43,7 @@ import { queueProgress } from "@/lib/offline/sync";
 import type { PlayManifest, PlayOwnerKind } from "@/lib/player/types";
 import { unsupportedCodecsParam } from "@/lib/player/codec-query";
 import { createLinkExpiry } from "@/lib/player/link-expiry";
-import { describeElement, loadedAhead } from "@/lib/player/stall-info";
+import { describeElement, loadedAhead, progressVerdict } from "@/lib/player/stall-info";
 import {
   crossedVirtualEnd,
   remainingInSegment,
@@ -188,6 +188,8 @@ const RESUME_STALL_MS = 8_000;
 const FIRST_PLAY_STALL_MS = 10_000;
 /** The longest a frozen play is given while more of its file keeps arriving, before it is loaded afresh. */
 const MAX_LOADING_WAIT_MS = 60_000;
+/** A video that should be playing but has sat loading, with nothing more of its file arriving, this long is loaded afresh. */
+const MID_PLAY_STALL_MS = 12_000;
 /** Fresh loads tried after a press of play before giving up and asking for another. */
 const MAX_RECOVERIES = 2;
 
@@ -374,6 +376,11 @@ export function SeamlessPlayer({
   const [markOpen, setMarkOpen] = useState(false);
 
   const lastSavedAtRef = useRef(0);
+  // The viewer's place: where the video last really was (or the place it opened at, until it gets there), never what an element reports
+  // while it is being loaded afresh (it says 0 then). Reloads, saves on leaving and pausing, and link refreshes all go by this.
+  const placeRef = useRef(0);
+  // "Playback stalled" is showing: the next press of play loads the video afresh rather than asking the stuck element again.
+  const stalledRef = useRef(false);
   /**
    * Where the front element must start (its own time) when a video opens partway in, until it is seen to be there. An iPhone can ignore a
    * jump made before anything plays, and report 0 meanwhile: no progress is saved until the jump has held, or 0 would be saved over the
@@ -543,6 +550,7 @@ export function SeamlessPlayer({
     // after this, `timeupdate` (an external-system subscription, not a
     // render-triggered write) is what keeps globalTime in sync.
     setGlobalTime(manifest.resumeSeconds);
+    placeRef.current = manifest.resumeSeconds;
 
     // The *other* slot may still hold the previous title's video (mid-watch
     // or a stale preload) — stop and release it so nothing lingers.
@@ -637,6 +645,7 @@ export function SeamlessPlayer({
     pendingStartRef.current = null; // a start place belongs to the part the video opened in
     const segIndex = segIndexRef.current;
     const next = m.segments[segIndex + 1];
+    if (next) placeRef.current = next.startSeconds;
 
     if (!next) {
       setPlaying(false);
@@ -700,6 +709,7 @@ export function SeamlessPlayer({
         if (el.currentTime > toElementTime(next, 0) + 0.3 && !el.paused) return; // it is playing
         if (tries <= 0) {
           setBuffering(false);
+          stalledRef.current = true;
           setError("Playback stalled. Press play to try again.");
           return;
         }
@@ -764,6 +774,7 @@ export function SeamlessPlayer({
         }
 
         const gt = seg.startSeconds + toLocalTime(seg, el.currentTime);
+        placeRef.current = gt;
         setGlobalTime(gt);
         maybePreloadNext(el);
 
@@ -801,36 +812,48 @@ export function SeamlessPlayer({
           return;
         }
         // A press of play that leaves the picture frozen (an iPhone can, after a pause or opened partway in): if it hasn't moved a while
-        // later and nothing more of the file is arriving, what the video did is sent for an admin, and the same place is loaded afresh.
+        // later and nothing more of the file is arriving, the same place is loaded afresh.
+        watchProgress(resuming ? RESUME_STALL_MS : FIRST_PLAY_STALL_MS, "didn't move");
+      };
+      /**
+       * Loads the same place afresh if the video, which should be playing, hasn't moved `delay` from now and nothing more of its file is
+       * arriving. While more keeps arriving (a slow connection) it is given longer, up to a minute.
+       */
+      const watchProgress = (delay: number, why: string) => {
         clearTimeout(resumeWatchRef.current);
         const from = el.currentTime;
         const startedWaiting = Date.now();
         let ahead = loadedAhead(el);
         const check = () => {
           if (frontSlotRef.current !== slot || el.paused || document.hidden) return;
-          if (el.currentTime > from + 0.3) {
+          const aheadNow = loadedAhead(el);
+          const verdict = progressVerdict({ from, now: el.currentTime, aheadBefore: ahead, aheadNow, waitedMs: Date.now() - startedWaiting, maxWaitMs: MAX_LOADING_WAIT_MS });
+          if (verdict === "playing") {
             recoveriesRef.current = 0; // it is playing: a later stall gets its own tries
             return;
           }
-          // More of the file came in: it is still downloading (a slow connection), not stuck. Give it longer, up to a minute.
-          const now = loadedAhead(el);
-          if (now > ahead + 0.5 && Date.now() - startedWaiting < MAX_LOADING_WAIT_MS) {
-            ahead = now;
+          if (verdict === "loading") {
+            ahead = aheadNow;
             resumeWatchRef.current = setTimeout(check, RESUME_STALL_MS);
             return;
           }
-          stallInfoRef.current = "didn't move";
+          stallInfoRef.current = why;
           recoverRef.current(true);
         };
-        resumeWatchRef.current = setTimeout(check, resuming ? RESUME_STALL_MS : FIRST_PLAY_STALL_MS);
+        resumeWatchRef.current = setTimeout(check, delay);
       };
       const onPause = () => {
         if (frontSlotRef.current !== slot) return;
         clearTimeout(resumeWatchRef.current);
         setPlaying(false);
+        // A pause keeps the place (a stall that ends in a refresh then picks up from here, not from the last timed save).
+        if (hasPlayedRef.current && !finishedRef.current && !pendingStartRef.current) saveProgress(placeRef.current, false);
       };
       const onWaiting = () => {
-        if (frontSlotRef.current === slot) setBuffering(true);
+        if (frontSlotRef.current !== slot) return;
+        setBuffering(true);
+        // Stopped to load in the middle of playing: if it never gets going again, load the same place afresh by itself.
+        if (!el.paused && hasPlayedRef.current) watchProgress(MID_PLAY_STALL_MS, "stuck loading");
       };
       const onReady = () => {
         if (frontSlotRef.current === slot) setBuffering(false);
@@ -896,8 +919,7 @@ export function SeamlessPlayer({
     const msUntilExpiry = new Date(manifest.expiresAt).getTime() - Date.now();
     const refreshInMs = Math.max(msUntilExpiry - 60_000, 30_000);
     const timer = setTimeout(async () => {
-      const seg = manifestRef.current!.segments[segIndexRef.current];
-      const currentGlobal = seg.startSeconds + toLocalTime(seg, videoRefs.current[frontSlotRef.current]?.currentTime ?? 0);
+      const currentGlobal = placeRef.current;
       const res = await fetch(playManifestUrl(ownerKind, ownerId, manifestRef.current?.version, extraSkipRef.current, dataSaverParamRef.current)).catch(() => null);
       if (!res?.ok) return;
       const fresh: PlayManifest = await res.json();
@@ -962,8 +984,17 @@ export function SeamlessPlayer({
     if (front.paused) {
       // A press of play is a fresh start: a video that stalled before may be loaded afresh again.
       recoveriesRef.current = 0;
+      const wasStalled = stalledRef.current || !!front.error;
+      stalledRef.current = false;
       setError(null);
       setStallInfo(null);
+      // After "Playback stalled" the element itself is what got stuck: asking it to play again does nothing. Load the place afresh (the
+      // play below, inside the press, is still made so a phone lets the reloaded video start).
+      if (wasStalled) {
+        front.play().catch(() => undefined);
+        recoverRef.current(true);
+        return;
+      }
       // The play is started here, in the press, which is what lets an iPhone start it; if it fails (not for want of a press), load afresh.
       front.play().catch((err: unknown) => {
         const name = (err as { name?: string } | null)?.name ?? "?";
@@ -980,6 +1011,7 @@ export function SeamlessPlayer({
     const { segment, localTime } = findSegment(m, targetGlobal);
     const wasPlaying = playing;
     pendingStartRef.current = null; // the viewer chose a place: that one, not where the video opened at
+    placeRef.current = targetGlobal;
 
     if (segment.index === segIndexRef.current) {
       const front = videoRefs.current[frontSlotRef.current];
@@ -1040,6 +1072,7 @@ export function SeamlessPlayer({
         videoRefs.current.forEach((el) => el?.pause());
         setBuffering(false);
         setPlaying(false);
+        stalledRef.current = !localFilesRef.current;
         setError(localFilesRef.current ? "This download can't be played. Try reloading the page." : "Playback stalled. Press play to try again.");
         // Why it stopped, and what the video said it was doing: a screenshot of this tells what went wrong.
         const front = videoRefs.current[frontSlotRef.current];
@@ -1047,7 +1080,8 @@ export function SeamlessPlayer({
         return;
       }
       recoveriesRef.current++;
-      const at = currentGlobalTime();
+      // The viewer's place, not the element's time: an element being loaded afresh says 0, and taking that would start the film over.
+      const at = placeRef.current;
       const token = ++switchTokenRef.current;
       setError(null);
       setBuffering(true);
@@ -1071,7 +1105,7 @@ export function SeamlessPlayer({
       linkExpiryRef.current.note(data);
       setManifest(data);
     },
-    [ownerKind, ownerId, currentGlobalTime]
+    [ownerKind, ownerId]
   );
   useEffect(() => {
     recoverRef.current = (play) => void recover(play);
@@ -1222,7 +1256,7 @@ export function SeamlessPlayer({
   // Closing the player, switching video or leaving the page saves where it got to (only if it ever played, and never over a finished title).
   useEffect(() => {
     const flush = () => {
-      if (manifestRef.current && hasPlayedRef.current && !finishedRef.current && !pendingStartRef.current) saveProgress(currentGlobalTime(), false);
+      if (manifestRef.current && hasPlayedRef.current && !finishedRef.current && !pendingStartRef.current) saveProgress(placeRef.current, false);
     };
     flushRef.current = flush;
     window.addEventListener("pagehide", flush);

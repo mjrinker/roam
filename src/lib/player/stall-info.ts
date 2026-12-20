@@ -37,3 +37,13 @@ export function loadedAhead(el: Pick<ElementState, "currentTime" | "buffered">):
   }
   return 0;
 }
+
+/**
+ * Whether a video that should be playing is: "playing" (its time moved on), "loading" (it hasn't, but more of the file keeps
+ * arriving and it hasn't waited too long: a slow connection, give it longer) or "stuck" (load it afresh at the same place).
+ */
+export function progressVerdict(s: { from: number; now: number; aheadBefore: number; aheadNow: number; waitedMs: number; maxWaitMs: number }): "playing" | "loading" | "stuck" {
+  if (s.now > s.from + 0.3) return "playing";
+  if (s.aheadNow > s.aheadBefore + 0.5 && s.waitedMs < s.maxWaitMs) return "loading";
+  return "stuck";
+}
